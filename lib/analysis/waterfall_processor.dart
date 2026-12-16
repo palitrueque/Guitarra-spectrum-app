@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:fftea/fftea.dart';
 
+import 'fft_processor.dart';
 import 'wav_reader.dart';
 
 /// Resultado del calculo "tiempo-frecuencia": una matriz de magnitudes
@@ -47,17 +48,14 @@ class WaterfallProcessor {
     final fs = wav.sampleRate.toDouble();
     final allSamples = wav.samples;
 
-    // Mismo recorte de silencio inicial que en FftProcessor / prepare_yt.m
-    int startIndex = 0;
-    bool found = false;
-    for (int i = 0; i < allSamples.length; i++) {
-      if (allSamples[i] > ythreshold) {
-        startIndex = i;
-        found = true;
-        break;
-      }
-    }
-    final y = found ? allSamples.sublist(startIndex) : allSamples;
+    // Mismo inicio (el golpe) que en FftProcessor
+    final y = allSamples.sublist(
+      FftProcessor.findHitStart(
+        allSamples,
+        wav.sampleRate,
+        ythreshold: ythreshold,
+      ),
+    );
     final n = y.length;
 
     final freqResolution = fs / nfft;

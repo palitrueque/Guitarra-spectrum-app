@@ -55,6 +55,34 @@ class SpectrumResult {
 /// con el mismo factor de escala sqrt(2*pi) usado en el script original
 /// para mantener consistencia con las mediciones previas en MATLAB.
 class FftProcessor {
+  /// Indice de la muestra donde empieza el golpe: busca el pico mas fuerte
+  /// de la grabacion, retrocede hasta 20 ms y devuelve la primera muestra
+  /// que llega al 10% de ese pico. Asi el toque en "Grabar" o el ruido de
+  /// la sala no disparan el analisis antes del golpe real.
+  /// Si toda la grabacion esta por debajo de [ythreshold], devuelve 0.
+  static int findHitStart(
+    List<double> samples,
+    int sampleRate, {
+    double ythreshold = 0.01,
+  }) {
+    int peakIndex = 0;
+    double peak = 0.0;
+    for (int i = 0; i < samples.length; i++) {
+      final a = samples[i].abs();
+      if (a > peak) {
+        peak = a;
+        peakIndex = i;
+      }
+    }
+    if (peak <= ythreshold) return 0;
+
+    final from = math.max(0, peakIndex - (0.02 * sampleRate).round());
+    for (int i = from; i < peakIndex; i++) {
+      if (samples[i].abs() >= 0.1 * peak) return i;
+    }
+    return peakIndex;
+  }
+
   /// nfft: numero de muestras de la FFT (con zero-padding). 65536 (2^16)
   /// por defecto, igual que en el script de MATLAB.
   /// thannSeconds: duracion de la ventana de Hann aplicada al inicio
@@ -68,21 +96,10 @@ class FftProcessor {
     final fs = wav.sampleRate.toDouble();
     final allSamples = wav.samples;
 
-    // 0. Recortar el "tiempo muerto" inicial: buscar el primer instante
-    //    en que la senal supera el umbral, igual que `prepare_yt.m`
-    //    (tstart = find(y > yth, 1, 'first')). Sin esto, si hay un
-    //    silencio entre pulsar "Grabar" y el golpe real, la ventana de
-    //    Hann de 100ms analiza silencio en vez de la señal.
-    int startIndex = 0;
-    bool found = false;
-    for (int i = 0; i < allSamples.length; i++) {
-      if (allSamples[i] > ythreshold) {
-        startIndex = i;
-        found = true;
-        break;
-      }
-    }
-    final y = found ? allSamples.sublist(startIndex) : allSamples;
+    // 0. Empezar el analisis en el golpe (ver findHitStart).
+    final y = allSamples.sublist(
+      findHitStart(allSamples, wav.sampleRate, ythreshold: ythreshold),
+    );
     final n = y.length;
 
     // 1. Ventana de Hann aplicada solo durante los primeros `thannSeconds`,
