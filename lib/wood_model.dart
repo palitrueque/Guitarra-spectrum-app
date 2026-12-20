@@ -4,8 +4,13 @@ import 'analysis/plate_calculator.dart';
 
 /// Ficha de una placa de madera analizada (tapa o fondo).
 /// Medidas en mm, peso en g, frecuencias en Hz.
+/// Tipo de ficha: placa (tapa/fondo, tres golpes) o liston para
+/// varetas (solo golpe longitudinal).
+enum WoodKind { plate, brace }
+
 class WoodModel {
   final String id;
+  final WoodKind kind;
   String name;
   String species;
 
@@ -28,6 +33,7 @@ class WoodModel {
   WoodModel({
     required this.id,
     required this.name,
+    this.kind = WoodKind.plate,
     this.species = '',
     this.targetFreq,
     this.boxLength,
@@ -57,6 +63,7 @@ class WoodModel {
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
+        'kind': kind.name,
         'species': species,
         'targetFreq': targetFreq,
         'boxLength': boxLength,
@@ -75,6 +82,7 @@ class WoodModel {
   factory WoodModel.fromJson(Map<String, dynamic> json) => WoodModel(
         id: json['id'] as String,
         name: json['name'] as String? ?? '',
+        kind: json['kind'] == 'brace' ? WoodKind.brace : WoodKind.plate,
         species: json['species'] as String? ?? '',
         targetFreq: _d(json['targetFreq']),
         boxLength: _d(json['boxLength']),

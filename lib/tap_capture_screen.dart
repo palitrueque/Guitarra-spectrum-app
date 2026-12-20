@@ -20,12 +20,14 @@ class TapCaptureScreen extends StatefulWidget {
   final PlateMode mode;
   final double? panelLengthMm;
   final double? panelWidthMm;
+  final double maxFrequency; // limite superior del espectro (Hz)
 
   const TapCaptureScreen({
     super.key,
     required this.mode,
     this.panelLengthMm,
     this.panelWidthMm,
+    this.maxFrequency = 400,
   });
 
   @override
@@ -184,7 +186,10 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
 
     try {
       final wav = await WavReader.readFile(path);
-      final result = await Future(() => MultiHitAnalyzer.analyze(wav));
+      final result = await Future(() => MultiHitAnalyzer.analyze(
+            wav,
+            fMax: widget.maxFrequency,
+          ));
       if (!mounted) return;
       if (result == null) {
         setState(() {
@@ -457,7 +462,7 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
             bottomTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
-                interval: 50,
+                interval: widget.maxFrequency > 500 ? 200 : 50,
                 reservedSize: 24,
                 getTitlesWidget: (value, meta) => Text(
                   value.toInt().toString(),

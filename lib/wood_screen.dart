@@ -82,6 +82,8 @@ class _WoodScreenState extends State<WoodScreen> {
     super.dispose();
   }
 
+  bool get _isBrace => _wood.kind == WoodKind.brace;
+
   void _onChanged() {
     setState(() {
       _wood.name = _nameCtrl.text;
@@ -135,22 +137,24 @@ class _WoodScreenState extends State<WoodScreen> {
             const SizedBox(height: 16),
             _buildResults(),
             const SizedBox(height: 24),
-            _sectionTitle('Guitarra objetivo'),
-            const SizedBox(height: 12),
-            _numberField(_targetFreqCtrl, 'Frecuencia objetivo', 'Hz'),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                    child: _numberField(_boxLengthCtrl, 'Largo caja', 'mm')),
-                const SizedBox(width: 12),
-                Expanded(
-                    child:
-                        _numberField(_lowerBoutCtrl, 'Lóbulo inferior', 'mm')),
-              ],
-            ),
-            const SizedBox(height: 24),
-            _sectionTitle('Panel'),
+            if (!_isBrace) ...[
+              _sectionTitle('Guitarra objetivo'),
+              const SizedBox(height: 12),
+              _numberField(_targetFreqCtrl, 'Frecuencia objetivo', 'Hz'),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                      child: _numberField(_boxLengthCtrl, 'Largo caja', 'mm')),
+                  const SizedBox(width: 12),
+                  Expanded(
+                      child:
+                          _numberField(_lowerBoutCtrl, 'Lóbulo inferior', 'mm')),
+                ],
+              ),
+              const SizedBox(height: 24),
+            ],
+            _sectionTitle(_isBrace ? 'Listón' : 'Panel'),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -172,10 +176,12 @@ class _WoodScreenState extends State<WoodScreen> {
             _sectionTitle('Golpes medidos'),
             const SizedBox(height: 12),
             _tapField(_fLCtrl, 'Longitudinal fL', PlateMode.longitudinal),
-            const SizedBox(height: 12),
-            _tapField(_fCCtrl, 'Transversal fC', PlateMode.cross),
-            const SizedBox(height: 12),
-            _tapField(_fTCtrl, 'Torsión fT', PlateMode.twist),
+            if (!_isBrace) ...[
+              const SizedBox(height: 12),
+              _tapField(_fCCtrl, 'Transversal fC', PlateMode.cross),
+              const SizedBox(height: 12),
+              _tapField(_fTCtrl, 'Torsión fT', PlateMode.twist),
+            ],
             const SizedBox(height: 8),
             Text(
               'Pulsa el micrófono para medir cada golpe (media de varios).',
@@ -183,8 +189,12 @@ class _WoodScreenState extends State<WoodScreen> {
             ),
             const SizedBox(height: 16),
             Text(
-              'Cálculo según Gore & Gilet, "Design" (4.5.2–4.5.3), '
-              'igual que la calculadora Plate Thickness de Rick Molloy.',
+              _isBrace
+                  ? 'Golpea el listón de plano: el grosor es la medida en la '
+                      'dirección del golpe. Conviene que sea al menos 20 veces '
+                      'más largo que grueso.'
+                  : 'Cálculo según Gore & Gilet, "Design" (4.5.2–4.5.3), '
+                      'igual que la calculadora Plate Thickness de Rick Molloy.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 32),
@@ -273,6 +283,7 @@ class _WoodScreenState extends State<WoodScreen> {
           mode: mode,
           panelLengthMm: _wood.panelLength,
           panelWidthMm: _wood.panelWidth,
+          maxFrequency: _isBrace ? 1200 : 400,
         ),
       ),
     );
@@ -290,15 +301,22 @@ class _WoodScreenState extends State<WoodScreen> {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
-            'Rellena las medidas del panel, el peso y los tres golpes '
-            'para ver los resultados.',
+            _isBrace
+                ? 'Rellena las medidas del listón, el peso y el golpe fL '
+                    'para ver los resultados.'
+                : 'Rellena las medidas del panel, el peso y los tres golpes '
+                    'para ver los resultados.',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ),
       );
     }
 
-    String gpa(double pa) => '${(pa / 1e9).toStringAsFixed(2)} GPa';
+    const dash = '—';
+    String gpa(double? pa) =>
+        pa == null ? dash : '${(pa / 1e9).toStringAsFixed(2)} GPa';
+    String fix(double? v, int d, [String unit = '']) =>
+        v == null ? dash : '${v.toStringAsFixed(d)}$unit';
 
     return Card(
       child: Padding(
@@ -306,36 +324,36 @@ class _WoodScreenState extends State<WoodScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Grosor recomendado',
-                style: Theme.of(context).textTheme.labelLarge),
-            const SizedBox(height: 4),
-            Text(
-              r.targetThicknessMm != null
-                  ? '${r.targetThicknessMm!.toStringAsFixed(2)} mm'
-                  : '— (falta la guitarra objetivo)',
-              style: TextStyle(
-                fontSize: r.targetThicknessMm != null ? 32 : 16,
-                fontWeight: FontWeight.bold,
-                color: scheme.primary,
+            if (!_isBrace) ...[
+              Text('Grosor recomendado',
+                  style: Theme.of(context).textTheme.labelLarge),
+              const SizedBox(height: 4),
+              Text(
+                r.targetThicknessMm != null
+                    ? '${r.targetThicknessMm!.toStringAsFixed(2)} mm'
+                    : '$dash (faltan golpes o la guitarra objetivo)',
+                style: TextStyle(
+                  fontSize: r.targetThicknessMm != null ? 32 : 16,
+                  fontWeight: FontWeight.bold,
+                  color: scheme.primary,
+                ),
               ),
-            ),
-            const Divider(height: 24),
-            _resultRow(
-              'Peso final del panel',
-              r.projectedMassG != null
-                  ? '${r.projectedMassG!.toStringAsFixed(1)} g'
-                  : '—',
-            ),
-            _resultRow('Densidad ρ', '${r.density.toStringAsFixed(1)} kg/m³'),
+              const Divider(height: 24),
+              _resultRow('Peso final del panel', fix(r.projectedMassG, 1, ' g')),
+            ],
+            _resultRow('Densidad ρ', fix(r.density, 1, ' kg/m³')),
             _resultRow('EL', gpa(r.eL)),
-            _resultRow('EC', gpa(r.eC)),
-            _resultRow('EL / EC', r.eLOverEC.toStringAsFixed(2)),
-            _resultRow('GLC', gpa(r.gLC)),
+            if (!_isBrace) ...[
+              _resultRow('EC', gpa(r.eC)),
+              _resultRow('EL / EC', fix(r.eLOverEC, 2)),
+              _resultRow('GLC', gpa(r.gLC)),
+            ],
             const Divider(height: 24),
-            _resultRow('Velocidad cL', '${r.speedL.toStringAsFixed(0)} m/s'),
-            _resultRow('Velocidad cC', '${r.speedC.toStringAsFixed(0)} m/s'),
-            _resultRow(
-                'Índice de radiación R', r.radiationRatio.toStringAsFixed(1)),
+            _resultRow('Velocidad cL', fix(r.speedL, 0, ' m/s')),
+            if (!_isBrace) _resultRow('Velocidad cC', fix(r.speedC, 0, ' m/s')),
+            _resultRow('Índice de radiación R', fix(r.radiationRatio, 1)),
+            if (_isBrace)
+              _resultRow('Rigidez a flexión EI', fix(r.bendingStiffness, 2, ' N·m²')),
           ],
         ),
       ),

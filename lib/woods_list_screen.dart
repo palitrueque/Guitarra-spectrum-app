@@ -32,17 +32,45 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
   }
 
   Future<void> _createNew() async {
+    final kind = await showModalBottomSheet<WoodKind>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.crop_portrait),
+              title: const Text('Placa (tapa o fondo)'),
+              subtitle: const Text('Golpes fL, fC y fT + grosor recomendado'),
+              onTap: () => Navigator.of(context).pop(WoodKind.plate),
+            ),
+            ListTile(
+              leading: const Icon(Icons.straighten),
+              title: const Text('Listón para varetas'),
+              subtitle: const Text('Solo golpe fL: rigidez, velocidad, EI'),
+              onTap: () => Navigator.of(context).pop(WoodKind.brace),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (kind == null || !mounted) return;
+
     final nameCtrl = TextEditingController();
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Nueva ficha de madera'),
+        title: Text(kind == WoodKind.brace
+            ? 'Nuevo listón para varetas'
+            : 'Nueva placa'),
         content: TextField(
           controller: nameCtrl,
           autofocus: true,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: 'Nombre',
-            hintText: 'Ej: Tapa abeto 12',
+            hintText: kind == WoodKind.brace
+                ? 'Ej: Listón abeto 3'
+                : 'Ej: Tapa abeto 12',
           ),
         ),
         actions: [
@@ -60,7 +88,11 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
 
     if (name == null || name.trim().isEmpty) return;
 
-    final wood = WoodModel(id: WoodStorage.generateId(), name: name.trim());
+    final wood = WoodModel(
+      id: WoodStorage.generateId(),
+      name: name.trim(),
+      kind: kind,
+    );
     await WoodStorage.add(wood);
     if (!mounted) return;
 
@@ -103,8 +135,12 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
       parts.add('Faltan datos');
     } else {
       parts.add('${r.density.toStringAsFixed(0)} kg/m³');
-      parts.add('EL/EC ${r.eLOverEC.toStringAsFixed(1)}');
-      parts.add('R ${r.radiationRatio.toStringAsFixed(1)}');
+      if (r.eLOverEC != null) {
+        parts.add('EL/EC ${r.eLOverEC!.toStringAsFixed(1)}');
+      }
+      if (r.radiationRatio != null) {
+        parts.add('R ${r.radiationRatio!.toStringAsFixed(1)}');
+      }
       if (r.targetThicknessMm != null) {
         parts.add('${r.targetThicknessMm!.toStringAsFixed(2)} mm');
       }
@@ -168,7 +204,9 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
         itemBuilder: (context, index) {
           final wood = _woods[index];
           return ListTile(
-            leading: const Icon(Icons.forest),
+            leading: Icon(wood.kind == WoodKind.brace
+                ? Icons.straighten
+                : Icons.crop_portrait),
             title: Text(wood.name),
             subtitle: Text(_subtitle(wood)),
             onTap: () async {
