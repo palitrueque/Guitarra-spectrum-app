@@ -280,6 +280,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
               builder: (_) => MoreAnalysisScreen(
                 fullSpectrum: _fullSpectrum!,
                 wav: _wav!,
+                recordingPath: widget.wavFilePath,
+                selectedFrequency: _selectedFrequency(),
               ),
             ),
           );
@@ -336,6 +338,18 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   /// (sube por la pendiente mas empinada hasta que ya no se puede subir
   /// mas), asi el punto seleccionado cae siempre justo en la cresta de
   /// un pico en vez de en cualquier punto intermedio de la curva.
+  /// Frecuencia del pico seleccionado (media de los golpes si se esta
+  /// viendo el espectro medio). Null si no hay pico seleccionado.
+  double? _selectedFrequency() {
+    final s = _spectrum;
+    final i = _selectedIndex;
+    if (s == null || i == null || i < 0 || i >= s.frequencies.length) {
+      return null;
+    }
+    if (_showingAverage) return _multi!.statsForPeak(i).mean;
+    return s.frequencies[i];
+  }
+
   bool get _showingAverage => _useAverage && _avgFull != null;
 
   void _setUseAverage(bool value) {

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../monopole_list_screen.dart';
+import '../monopole_model.dart';
+import '../monopole_screen.dart';
+import '../monopole_storage.dart';
 import 'fft_processor.dart';
 import 'octave_bands_screen.dart';
 import 'pcolor_screen.dart';
@@ -14,12 +17,111 @@ import 'wav_reader.dart';
 class MoreAnalysisScreen extends StatelessWidget {
   final SpectrumResult fullSpectrum;
   final WavData wav;
+  final String? recordingPath; // grabacion analizada (para el monopolo)
+  final double? selectedFrequency; // pico seleccionado en el espectro
 
   const MoreAnalysisScreen({
     super.key,
     required this.fullSpectrum,
     required this.wav,
+    this.recordingPath,
+    this.selectedFrequency,
   });
+
+  /// Movilidad de monopolo unida a la grabacion: si ya tiene medida la
+  /// abre; si no, ofrece crearla con la frecuencia del pico seleccionado.
+  Future<void> _openMonopole(BuildContext context) async {
+    final path = recordingPath;
+    if (path == null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const MonopoleListScreen()),
+      );
+      return;
+    }
+
+    final existing = await MonopoleStorage.findByRecording(path);
+    if (!context.mounted) return;
+    if (existing != null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => MonopoleScreen(item: existing)),
+      );
+      return;
+    }
+
+    final f = selectedFrequency;
+    if (f == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Selecciona antes el pico del monopolo en el espectro'),
+        ),
+      );
+      return;
+    }
+
+    final fText = f.toStringAsFixed(1);
+    final method = await showModalBottomSheet<MonopoleMethod>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 16, bottom: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  'Usar esta grabación: $fText Hz',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Text(
+                  'Para el monopolo, la grabación debe hacerse con la boca '
+                  'tapada y las cuerdas apagadas.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.scale_outlined),
+                title: const Text('Dinámico: añadir masa y grabar de nuevo'),
+                subtitle: Text('f0 = $fText Hz'),
+                onTap: () =>
+                    Navigator.of(context).pop(MonopoleMethod.massLoading),
+              ),
+              ListTile(
+                leading: const Icon(Icons.straighten),
+                title: const Text('Estático (Gore): masa y deflexión'),
+                subtitle: Text('fu = $fText Hz'),
+                onTap: () => Navigator.of(context).pop(MonopoleMethod.goreJig),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (method == null || !context.mounted) return;
+
+    final fileName = path.split(RegExp(r'[\\/]')).last;
+    final name = fileName.toLowerCase().endsWith('.wav')
+        ? fileName.substring(0, fileName.length - 4)
+        : fileName;
+    final value = double.parse(fText);
+    final item = MonopoleModel(
+      id: MonopoleStorage.generateId(),
+      name: name,
+      recordingPath: path,
+      method: method,
+      f0: method == MonopoleMethod.massLoading ? value : null,
+      fu: method == MonopoleMethod.goreJig ? value : null,
+    );
+    await MonopoleStorage.add(item);
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => MonopoleScreen(item: item)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -36,11 +138,7 @@ class MoreAnalysisScreen extends StatelessWidget {
             title: 'Movilidad de monopolo',
             subtitle: 'Rigidez de la tapa, masa efectiva y puntuación '
                 '(métodos dinámico y estático)',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const MonopoleListScreen(),
-              ),
-            ),
+            onTap: () => _openMonopole(context),
           ),
           const SizedBox(height: 12),
           _OptionCard(

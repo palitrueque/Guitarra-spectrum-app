@@ -51,6 +51,36 @@ class MonopoleStorage {
     await save(list);
   }
 
+  /// Medida unida a una grabacion (null si no tiene).
+  static Future<MonopoleModel?> findByRecording(String recordingPath) async {
+    final list = await load();
+    for (final m in list) {
+      if (m.recordingPath == recordingPath) return m;
+    }
+    return null;
+  }
+
+  /// Al renombrar una grabacion, mantiene el vinculo con su medida.
+  static Future<void> relinkRecording(String oldPath, String newPath) async {
+    final list = await load();
+    bool changed = false;
+    for (final m in list) {
+      if (m.recordingPath == oldPath) {
+        m.recordingPath = newPath;
+        changed = true;
+      }
+    }
+    if (changed) await save(list);
+  }
+
+  /// Al borrar una grabacion, borra tambien su medida de monopolo.
+  static Future<void> deleteByRecording(String recordingPath) async {
+    final list = await load();
+    final before = list.length;
+    list.removeWhere((m) => m.recordingPath == recordingPath);
+    if (list.length != before) await save(list);
+  }
+
   static String generateId() =>
       DateTime.now().millisecondsSinceEpoch.toString();
 }

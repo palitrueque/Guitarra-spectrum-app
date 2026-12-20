@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'analysis/analysis_screen.dart';
 import 'compare_screen.dart';
+import 'monopole_storage.dart';
 import 'recorder_screen.dart';
 import 'recording_storage.dart';
 
@@ -103,7 +104,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       initialValue: info.name,
     );
     if (newName == null || newName.trim() == info.name) return;
-    await RecordingStorage.renameRecording(info.file, newName);
+    final renamed = await RecordingStorage.renameRecording(info.file, newName);
+    await MonopoleStorage.relinkRecording(info.file.path, renamed.path);
     _load();
   }
 
@@ -175,6 +177,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
     if (confirmed == true) {
       await RecordingStorage.deleteRecording(info.file);
+      await MonopoleStorage.deleteByRecording(info.file.path);
       _load();
     }
   }

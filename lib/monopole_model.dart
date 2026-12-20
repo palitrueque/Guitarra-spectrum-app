@@ -29,6 +29,7 @@ class MonopoleModel {
 
   final String id;
   String name;
+  String? recordingPath; // grabacion a la que pertenece esta medida
   GuitarType guitarType;
   MonopoleMethod method;
 
@@ -45,6 +46,7 @@ class MonopoleModel {
   MonopoleModel({
     required this.id,
     required this.name,
+    this.recordingPath,
     this.guitarType = GuitarType.classical,
     this.method = MonopoleMethod.massLoading,
     this.f0,
@@ -93,6 +95,7 @@ class MonopoleModel {
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
+        'recordingPath': recordingPath,
         'guitarType': guitarType.name,
         'method': method.name,
         'f0': f0,
@@ -108,6 +111,7 @@ class MonopoleModel {
   factory MonopoleModel.fromJson(Map<String, dynamic> json) => MonopoleModel(
         id: json['id'] as String,
         name: json['name'] as String? ?? '',
+        recordingPath: json['recordingPath'] as String?,
         guitarType: GuitarType.values.firstWhere(
           (t) => t.name == json['guitarType'],
           orElse: () => GuitarType.classical,
