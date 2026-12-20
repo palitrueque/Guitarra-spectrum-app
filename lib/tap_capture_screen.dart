@@ -12,7 +12,7 @@ import 'analysis/multi_hit.dart';
 import 'analysis/wav_reader.dart';
 
 /// Modo de vibracion de la placa que se va a medir.
-enum PlateMode { longitudinal, cross, twist }
+enum PlateMode { longitudinal, cross, twist, monopole }
 
 /// Pantalla para medir un modo de la placa con varios golpes:
 /// muestra donde sujetar y golpear, graba, promedia los espectros y
@@ -81,6 +81,8 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
         return 'Golpe transversal (fC)';
       case PlateMode.twist:
         return 'Golpe de torsión (fT)';
+      case PlateMode.monopole:
+        return 'Monopolo (golpe en el puente)';
     }
   }
 
@@ -333,6 +335,36 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
   }
 
   Widget _buildGuide() {
+    if (widget.mode == PlateMode.monopole) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _legendRow(Icons.radio_button_unchecked, Colors.brown,
+                  'Tapa la boca con una tapa rígida y ligera.'),
+              const SizedBox(height: 6),
+              _legendRow(Icons.music_off, Colors.brown,
+                  'Apaga las cuerdas (por ejemplo, con un trapo entre las '
+                  'cuerdas y la tapa).'),
+              const SizedBox(height: 6),
+              _legendRow(Icons.close, Colors.red,
+                  'Golpea suavemente junto al puente, siempre en el mismo '
+                  'punto. Si mides con masa añadida, déjala sobre el puente.'),
+              const SizedBox(height: 8),
+              Text(
+                'Pulsa Grabar y da los golpes dejando 1–1,5 s entre uno y '
+                'otro. La grabación se para sola y el teléfono vibra al '
+                'terminar.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final l = widget.panelLengthMm;
     final w = widget.panelWidthMm;
     final hasDims = l != null && w != null && l > 0 && w > 0;
@@ -353,6 +385,10 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
                 'borde largo, centrado a lo largo.'
             : 'Sujeta al 22,4% del ancho desde un borde largo, centrado a lo largo.';
         tapText = 'Golpea en el centro del borde largo.';
+        break;
+      case PlateMode.monopole:
+        holdText = '';
+        tapText = '';
         break;
       case PlateMode.twist:
         holdText = 'Sujeta en el centro de un borde largo '
@@ -659,6 +695,8 @@ class _PlateModePainter extends CustomPainter {
         hold = Offset(w / 2, h * nodeRatio);
         tap = Offset(w / 2, h - 10);
         break;
+      case PlateMode.monopole:
+        return;
       case PlateMode.twist:
         _dashed(canvas, Offset(w / 2, 0), Offset(w / 2, h), node);
         _dashed(canvas, Offset(0, h / 2), Offset(w, h / 2), node);

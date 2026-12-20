@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../monopole_list_screen.dart';
 import 'fft_processor.dart';
 import 'octave_bands_screen.dart';
 import 'pcolor_screen.dart';
@@ -30,6 +31,18 @@ class MoreAnalysisScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          _OptionCard(
+            icon: Icons.speaker_outlined,
+            title: 'Movilidad de monopolo',
+            subtitle: 'Rigidez de la tapa, masa efectiva y puntuación '
+                '(métodos dinámico y estático)',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const MonopoleListScreen(),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           _OptionCard(
             icon: Icons.bar_chart,
             title: 'Bandas de tercios de octava',
