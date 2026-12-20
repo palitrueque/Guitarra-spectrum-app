@@ -204,8 +204,9 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
         _freqField(_f1Ctrl, 'f1: frecuencia con la masa'),
         const SizedBox(height: 8),
         Text(
-          'Mide f0, pon la masa sobre el puente (por ejemplo 20–50 g) y '
-          'mide f1. f1 tiene que salir más baja que f0.',
+          'Mide f0, pon la masa sobre el puente y mide f1. Usa entre 50 y '
+          '100 g, compacta y bien sujeta justo sobre el puente, y pésala con '
+          'precisión. f1 tiene que salir más baja que f0.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ];
@@ -316,6 +317,17 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
                         'del rango habitual.',
                 style: TextStyle(color: color),
               ),
+            if (_item.method == MonopoleMethod.massLoading &&
+                _item.f0 != null &&
+                _item.f1 != null &&
+                _item.f1! > 0.9 * _item.f0!) ...[
+              const SizedBox(height: 8),
+              Text(
+                'La frecuencia ha bajado menos de un 10 %: el resultado es '
+                'poco fiable. Usa una masa mayor (50–100 g).',
+                style: TextStyle(color: Colors.orange.shade800),
+              ),
+            ],
             const Divider(height: 24),
             _row('Rigidez K', '${r.stiffness.toStringAsFixed(0)} N/m'),
             _row('Masa efectiva Meff',
