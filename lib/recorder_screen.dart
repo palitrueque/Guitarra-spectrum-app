@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
@@ -117,6 +118,8 @@ class _RecorderScreenState extends State<RecorderScreen> {
     if (_hitCounter.feed(amp.current)) {
       setState(() {});
       if (_hitCounter.count >= _targetHits! && _autoStopTimer == null) {
+        // Vibracion: aviso de que ya estan todos los golpes.
+        HapticFeedback.vibrate();
         // Espera 1 s para que la ultima vibracion quede grabada.
         _autoStopTimer = Timer(const Duration(seconds: 1), () {
           if (_isRecording) _stopRecording();
@@ -280,7 +283,8 @@ class _RecorderScreenState extends State<RecorderScreen> {
                 Text(
                   _hitCounter.count >= _targetHits!
                       ? 'Completado, parando...'
-                      : 'Se parará sola al llegar a $_targetHits golpes',
+                      : 'Deja 1–1,5 s entre golpes. '
+                          'Se parará sola al llegar a $_targetHits.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],

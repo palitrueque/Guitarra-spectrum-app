@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
@@ -154,6 +155,8 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
       _lastHitTime = now;
       setState(() => _liveHits++);
       if (_liveHits >= _targetHits && _autoStopTimer == null) {
+        // Vibracion: aviso de que ya estan todos los golpes.
+        HapticFeedback.vibrate();
         // Espera 1 s para que la ultima vibracion quede grabada.
         _autoStopTimer = Timer(const Duration(seconds: 1), () {
           if (_isRecording) _stopAndAnalyze();
@@ -206,7 +209,7 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
           _isAnalyzing = false;
           _message = result.hitCount == 1
               ? 'Solo se ha detectado 1 golpe. Para promediar, da 3-5 '
-                  'golpes separados (uno por segundo).'
+                  'golpes dejando 1–1,5 s entre uno y otro.'
               : (_stats!.usedCount < 3
                   ? 'Menos de 3 golpes válidos: conviene repetir la medida.'
                   : null);
@@ -389,8 +392,9 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Pulsa Grabar y da los golpes separados, más o menos uno '
-              'por segundo. La grabación se para sola.',
+              'Pulsa Grabar y da los golpes dejando 1–1,5 s entre uno y '
+              'otro. La grabación se para sola y el teléfono vibra al '
+              'terminar.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
@@ -445,7 +449,8 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
           Text(
             _liveHits >= _targetHits
                 ? 'Completado, parando...'
-                : 'Se parará sola al llegar a $_targetHits golpes',
+                : 'Deja 1–1,5 s entre golpes. '
+                    'Se parará sola al llegar a $_targetHits.',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall,
           ),
