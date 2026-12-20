@@ -48,9 +48,24 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
   int? _peakIndex;
   PeakStats? _stats;
 
+  // Deteccion de golpes en directo (para el contador y la parada
+  // automatica). El analisis final se hace igualmente sobre el archivo.
+  static const int _maxSeconds = 30;
+  static const double _minLevelDb = -40; // nivel minimo de un golpe
+  static const double _jumpDb = 8; // subida minima sobre los 100 ms previos
+  static const int _minGapMs = 400;
+  int _targetHits = 5;
+  int _liveHits = 0;
+  DateTime? _lastHitTime;
+  final List<double> _recentDb = [];
+  StreamSubscription<Amplitude>? _ampSub;
+  Timer? _autoStopTimer;
+
   @override
   void dispose() {
     _timer?.cancel();
+    _autoStopTimer?.cancel();
+    _ampSub?.cancel();
     _audioRecorder.dispose();
     super.dispose();
   }
@@ -90,10 +105,22 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
     await _audioRecorder.start(config, path: path);
 
     _elapsed = Duration.zero;
+    _liveHits = 0;
+    _lastHitTime = null;
+    _recentDb.clear();
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       setState(() => _elapsed += const Duration(seconds: 1));
+      // Seguridad: si no llegan todos los golpes, para igualmente.
+      if (_isRecording && _elapsed.inSeconds >= _maxSeconds) {
+        _stopAndAnalyze();
+      }
     });
+
+    _ampSub?.cancel();
+    _ampSub = _audioRecorder
+        .onAmplitudeChanged(const Duration(milliseconds: 20))
+        .listen(_onAmplitude);
 
     setState(() {
       _isRecording = true;
@@ -104,7 +131,42 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
     });
   }
 
+  /// Cuenta un golpe cuando el nivel sube de repente: por encima de
+  /// [_minLevelDb] y al menos [_jumpDb] sobre el maximo de los 100 ms
+  /// anteriores, con [_minGapMs] de separacion entre golpes.
+  void _onAmplitude(Amplitude amp) {
+    if (!_isRecording) return;
+    final db = amp.current;
+    final now = DateTime.now();
+
+    double prevMax = -160;
+    for (final v in _recentDb) {
+      if (v > prevMax) prevMax = v;
+    }
+    _recentDb.add(db);
+    if (_recentDb.length > 5) _recentDb.removeAt(0);
+
+    final farEnough = _lastHitTime == null ||
+        now.difference(_lastHitTime!).inMilliseconds >= _minGapMs;
+    if (db >= _minLevelDb && db - prevMax >= _jumpDb && farEnough) {
+      _lastHitTime = now;
+      setState(() => _liveHits++);
+      if (_liveHits >= _targetHits && _autoStopTimer == null) {
+        // Espera 1 s para que la ultima vibracion quede grabada.
+        _autoStopTimer = Timer(const Duration(seconds: 1), () {
+          if (_isRecording) _stopAndAnalyze();
+        });
+      }
+    }
+  }
+
   Future<void> _stopAndAnalyze() async {
+    if (!_isRecording) return;
+    _isRecording = false;
+    _ampSub?.cancel();
+    _ampSub = null;
+    _autoStopTimer?.cancel();
+    _autoStopTimer = null;
     final path = await _audioRecorder.stop();
     _timer?.cancel();
     setState(() {
@@ -140,7 +202,9 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
           _message = result.hitCount == 1
               ? 'Solo se ha detectado 1 golpe. Para promediar, da 3-5 '
                   'golpes separados (uno por segundo).'
-              : null;
+              : (_stats!.usedCount < 3
+                  ? 'Menos de 3 golpes válidos: conviene repetir la medida.'
+                  : null);
         });
       }
     } catch (e) {
@@ -293,8 +357,8 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Pulsa Grabar y da 3-5 golpes separados, más o menos uno '
-              'por segundo.',
+              'Pulsa Grabar y da los golpes separados, más o menos uno '
+              'por segundo. La grabación se para sola.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
@@ -316,6 +380,51 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
 
   Widget _buildRecordButton() {
     final seconds = _elapsed.inSeconds;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Text('Golpes:  '),
+            SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(value: 3, label: Text('3')),
+                ButtonSegment(value: 5, label: Text('5')),
+              ],
+              selected: {_targetHits},
+              onSelectionChanged: _isRecording || _isAnalyzing
+                  ? null
+                  : (sel) => setState(() => _targetHits = sel.first),
+            ),
+          ],
+        ),
+        if (_isRecording) ...[
+          const SizedBox(height: 12),
+          Text(
+            '$_liveHits / $_targetHits',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 56,
+              fontWeight: FontWeight.bold,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
+          Text(
+            _liveHits >= _targetHits
+                ? 'Completado, parando...'
+                : 'Se parará sola al llegar a $_targetHits golpes',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+        const SizedBox(height: 12),
+        _recordButton(seconds),
+      ],
+    );
+  }
+
+  Widget _recordButton(int seconds) {
     return FilledButton.icon(
       onPressed: _isAnalyzing
           ? null
