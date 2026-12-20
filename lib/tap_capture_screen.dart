@@ -1,0 +1,562 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:record/record.dart';
+
+import 'analysis/multi_hit.dart';
+import 'analysis/wav_reader.dart';
+
+/// Modo de vibracion de la placa que se va a medir.
+enum PlateMode { longitudinal, cross, twist }
+
+/// Pantalla para medir un modo de la placa con varios golpes:
+/// muestra donde sujetar y golpear, graba, promedia los espectros y
+/// devuelve (Navigator.pop) la frecuencia media elegida.
+class TapCaptureScreen extends StatefulWidget {
+  final PlateMode mode;
+  final double? panelLengthMm;
+  final double? panelWidthMm;
+
+  const TapCaptureScreen({
+    super.key,
+    required this.mode,
+    this.panelLengthMm,
+    this.panelWidthMm,
+  });
+
+  @override
+  State<TapCaptureScreen> createState() => _TapCaptureScreenState();
+}
+
+class _TapCaptureScreenState extends State<TapCaptureScreen> {
+  // Posicion de las lineas nodales del primer modo de flexion de una
+  // placa libre: 22,4% desde cada extremo.
+  static const double _nodeRatio = 0.224;
+
+  final AudioRecorder _audioRecorder = AudioRecorder();
+  bool _isRecording = false;
+  bool _isAnalyzing = false;
+  String? _message;
+  Duration _elapsed = Duration.zero;
+  Timer? _timer;
+
+  MultiHitResult? _result;
+  int? _peakIndex;
+  PeakStats? _stats;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _audioRecorder.dispose();
+    super.dispose();
+  }
+
+  String get _title {
+    switch (widget.mode) {
+      case PlateMode.longitudinal:
+        return 'Golpe longitudinal (fL)';
+      case PlateMode.cross:
+        return 'Golpe transversal (fC)';
+      case PlateMode.twist:
+        return 'Golpe de torsión (fT)';
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Grabacion
+  // ---------------------------------------------------------------------
+
+  Future<void> _startRecording() async {
+    final status = await Permission.microphone.request();
+    if (!status.isGranted || !await _audioRecorder.hasPermission()) {
+      setState(() => _message = 'Permiso de micrófono denegado');
+      return;
+    }
+
+    final dir = await getTemporaryDirectory();
+    final path =
+        '${dir.path}/taps_${DateTime.now().millisecondsSinceEpoch}.wav';
+
+    // Misma configuracion que la grabacion normal de la app.
+    const config = RecordConfig(
+      encoder: AudioEncoder.wav,
+      sampleRate: 44100,
+      numChannels: 1,
+    );
+    await _audioRecorder.start(config, path: path);
+
+    _elapsed = Duration.zero;
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      setState(() => _elapsed += const Duration(seconds: 1));
+    });
+
+    setState(() {
+      _isRecording = true;
+      _result = null;
+      _stats = null;
+      _peakIndex = null;
+      _message = null;
+    });
+  }
+
+  Future<void> _stopAndAnalyze() async {
+    final path = await _audioRecorder.stop();
+    _timer?.cancel();
+    setState(() {
+      _isRecording = false;
+      _isAnalyzing = true;
+    });
+
+    if (path == null) {
+      setState(() {
+        _isAnalyzing = false;
+        _message = 'No se pudo guardar la grabación';
+      });
+      return;
+    }
+
+    try {
+      final wav = await WavReader.readFile(path);
+      final result = await Future(() => MultiHitAnalyzer.analyze(wav));
+      if (!mounted) return;
+      if (result == null) {
+        setState(() {
+          _isAnalyzing = false;
+          _message = 'No se ha detectado ningún golpe. Prueba a golpear '
+              'más fuerte o a acercar el teléfono.';
+        });
+      } else {
+        final idx = result.strongestPeakIndex;
+        setState(() {
+          _result = result;
+          _peakIndex = idx;
+          _stats = result.statsForPeak(idx);
+          _isAnalyzing = false;
+          _message = result.hitCount == 1
+              ? 'Solo se ha detectado 1 golpe. Para promediar, da 3-5 '
+                  'golpes separados (uno por segundo).'
+              : null;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isAnalyzing = false;
+        _message = 'Error al analizar: $e';
+      });
+    } finally {
+      // Grabacion temporal: no se guarda en la biblioteca.
+      try {
+        await File(path).delete();
+      } catch (_) {}
+    }
+  }
+
+  void _selectPeak(int rawIndex) {
+    final r = _result;
+    if (r == null) return;
+    final idx = r.snapToPeak(rawIndex);
+    if (idx == _peakIndex) return;
+    setState(() {
+      _peakIndex = idx;
+      _stats = r.statsForPeak(idx);
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // UI
+  // ---------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(_title), centerTitle: true),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildGuide(),
+            const SizedBox(height: 16),
+            _buildRecordButton(),
+            if (_message != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _message!,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.orange.shade800),
+              ),
+            ],
+            if (_isAnalyzing) ...[
+              const SizedBox(height: 24),
+              const Center(child: CircularProgressIndicator()),
+            ],
+            if (_result != null && _stats != null) ...[
+              const SizedBox(height: 16),
+              _buildChart(_result!),
+              const SizedBox(height: 4),
+              Text(
+                'Toca otro pico si el modo que buscas no es el marcado.',
+                style: Theme.of(context).textTheme.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              _buildStats(_stats!),
+            ],
+            const SizedBox(height: 32),
+          ],
+        ),
+      ),
+      bottomNavigationBar: _stats != null
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: FilledButton.icon(
+                  onPressed: () => Navigator.of(context).pop(
+                    double.parse(_stats!.mean.toStringAsFixed(1)),
+                  ),
+                  icon: const Icon(Icons.check),
+                  label: Text(
+                      'Usar ${_stats!.mean.toStringAsFixed(1)} Hz'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+            )
+          : null,
+    );
+  }
+
+  Widget _buildGuide() {
+    final l = widget.panelLengthMm;
+    final w = widget.panelWidthMm;
+    final hasDims = l != null && w != null && l > 0 && w > 0;
+
+    String holdText;
+    String tapText;
+    switch (widget.mode) {
+      case PlateMode.longitudinal:
+        holdText = hasDims
+            ? 'Sujeta a ${(l! * _nodeRatio).toStringAsFixed(0)} mm de un '
+                'extremo, centrado a lo ancho.'
+            : 'Sujeta al 22,4% del largo desde un extremo, centrado a lo ancho.';
+        tapText = 'Golpea en el centro del extremo.';
+        break;
+      case PlateMode.cross:
+        holdText = hasDims
+            ? 'Sujeta a ${(w! * _nodeRatio).toStringAsFixed(0)} mm de un '
+                'borde largo, centrado a lo largo.'
+            : 'Sujeta al 22,4% del ancho desde un borde largo, centrado a lo largo.';
+        tapText = 'Golpea en el centro del borde largo.';
+        break;
+      case PlateMode.twist:
+        holdText = 'Sujeta en el centro de un borde largo '
+            '(las líneas nodales son las dos líneas centrales).';
+        tapText = 'Golpea cerca de una esquina.';
+        break;
+    }
+
+    final double aspect =
+        hasDims ? (l! / w!).clamp(1.0, 4.0).toDouble() : 2.4;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(
+              aspectRatio: aspect,
+              child: CustomPaint(
+                painter: _PlateModePainter(
+                  mode: widget.mode,
+                  nodeRatio: _nodeRatio,
+                  lineColor: Theme.of(context).colorScheme.primary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _legendRow(Icons.circle, Colors.green.shade700, holdText),
+            const SizedBox(height: 6),
+            _legendRow(Icons.close, Colors.red, tapText),
+            const SizedBox(height: 6),
+            _legendRow(
+              Icons.more_horiz,
+              Theme.of(context).colorScheme.primary,
+              'Líneas nodales (no vibran).',
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Pulsa Grabar y da 3-5 golpes separados, más o menos uno '
+              'por segundo.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _legendRow(IconData icon, Color color, String text) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text)),
+      ],
+    );
+  }
+
+  Widget _buildRecordButton() {
+    final seconds = _elapsed.inSeconds;
+    return FilledButton.icon(
+      onPressed: _isAnalyzing
+          ? null
+          : (_isRecording ? _stopAndAnalyze : _startRecording),
+      icon: Icon(_isRecording ? Icons.stop : Icons.mic),
+      label: Text(_isRecording ? 'Detener ($seconds s)' : 'Grabar'),
+      style: FilledButton.styleFrom(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        backgroundColor: _isRecording ? Colors.red : null,
+      ),
+    );
+  }
+
+  Widget _buildChart(MultiHitResult r) {
+    final maxMag = r.averageMagnitudes.reduce((a, b) => a > b ? a : b);
+    final selectedFreq = r.frequencies[_peakIndex!];
+    final color = Theme.of(context).colorScheme.primary;
+
+    return SizedBox(
+      height: 220,
+      child: LineChart(
+        LineChartData(
+          minX: r.frequencies.first,
+          maxX: r.frequencies.last,
+          minY: 0,
+          maxY: maxMag * 1.1,
+          gridData: const FlGridData(show: true),
+          borderData: FlBorderData(show: true),
+          titlesData: FlTitlesData(
+            bottomTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                interval: 50,
+                reservedSize: 24,
+                getTitlesWidget: (value, meta) => Text(
+                  value.toInt().toString(),
+                  style: const TextStyle(fontSize: 10),
+                ),
+              ),
+            ),
+            leftTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
+            topTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
+            rightTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
+          ),
+          extraLinesData: ExtraLinesData(
+            verticalLines: [
+              VerticalLine(
+                x: selectedFreq,
+                color: Colors.red,
+                strokeWidth: 1.5,
+                dashArray: [4, 4],
+              ),
+            ],
+          ),
+          lineBarsData: [
+            LineChartBarData(
+              spots: [
+                for (int i = 0; i < r.frequencies.length; i++)
+                  FlSpot(r.frequencies[i], r.averageMagnitudes[i]),
+              ],
+              isCurved: false,
+              color: color,
+              barWidth: 1.2,
+              dotData: const FlDotData(show: false),
+            ),
+          ],
+          lineTouchData: LineTouchData(
+            enabled: true,
+            handleBuiltInTouches: false,
+            touchCallback: (event, response) {
+              if (response == null ||
+                  response.lineBarSpots == null ||
+                  response.lineBarSpots!.isEmpty) {
+                return;
+              }
+              _selectPeak(response.lineBarSpots!.first.spotIndex);
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStats(PeakStats s) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.usedCount > 1
+                  ? '${s.mean.toStringAsFixed(1)} Hz ± ${s.stdDev.toStringAsFixed(1)} Hz'
+                  : '${s.mean.toStringAsFixed(1)} Hz',
+              style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.bold,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+            Text(
+              'Media de ${s.usedCount} de ${s.hits.length} golpe(s)',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const Divider(height: 24),
+            for (final h in s.hits)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Golpe ${h.hitNumber}',
+                        style: const TextStyle(color: Colors.grey)),
+                    Text(
+                      h.discarded
+                          ? '${h.frequency.toStringAsFixed(1)} Hz (descartado)'
+                          : '${h.frequency.toStringAsFixed(1)} Hz',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: h.discarded ? Colors.red : null,
+                        decoration:
+                            h.discarded ? TextDecoration.lineThrough : null,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Dibuja el panel (largo en horizontal, veta horizontal), las lineas
+/// nodales del modo, el punto donde sujetar y la X donde golpear.
+class _PlateModePainter extends CustomPainter {
+  final PlateMode mode;
+  final double nodeRatio;
+  final Color lineColor;
+
+  _PlateModePainter({
+    required this.mode,
+    required this.nodeRatio,
+    required this.lineColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final w = size.width;
+    final h = size.height;
+
+    // Panel
+    canvas.drawRect(rect, Paint()..color = const Color(0xFFF3E2C3));
+    // Veta (a lo largo)
+    final grain = Paint()
+      ..color = const Color(0xFFD9BF91)
+      ..strokeWidth = 1;
+    for (double y = h / 10; y < h; y += h / 10) {
+      canvas.drawLine(Offset(0, y), Offset(w, y), grain);
+    }
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..color = Colors.brown
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+
+    final node = Paint()
+      ..color = lineColor
+      ..strokeWidth = 2.5;
+
+    Offset hold;
+    Offset tap;
+    switch (mode) {
+      case PlateMode.longitudinal:
+        _dashed(canvas, Offset(w * nodeRatio, 0), Offset(w * nodeRatio, h), node);
+        _dashed(canvas, Offset(w * (1 - nodeRatio), 0),
+            Offset(w * (1 - nodeRatio), h), node);
+        hold = Offset(w * nodeRatio, h / 2);
+        tap = Offset(w - 12, h / 2);
+        break;
+      case PlateMode.cross:
+        _dashed(canvas, Offset(0, h * nodeRatio), Offset(w, h * nodeRatio), node);
+        _dashed(canvas, Offset(0, h * (1 - nodeRatio)),
+            Offset(w, h * (1 - nodeRatio)), node);
+        hold = Offset(w / 2, h * nodeRatio);
+        tap = Offset(w / 2, h - 10);
+        break;
+      case PlateMode.twist:
+        _dashed(canvas, Offset(w / 2, 0), Offset(w / 2, h), node);
+        _dashed(canvas, Offset(0, h / 2), Offset(w, h / 2), node);
+        hold = Offset(w / 2, h - 8);
+        tap = Offset(12, 10);
+        break;
+    }
+
+    // Punto de sujecion
+    canvas.drawCircle(hold, 7, Paint()..color = Colors.green.shade700);
+    canvas.drawCircle(
+      hold,
+      7,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+
+    // X de golpe
+    final x = Paint()
+      ..color = Colors.red
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    const d = 7.0;
+    canvas.drawLine(tap + const Offset(-d, -d), tap + const Offset(d, d), x);
+    canvas.drawLine(tap + const Offset(-d, d), tap + const Offset(d, -d), x);
+  }
+
+  void _dashed(Canvas canvas, Offset a, Offset b, Paint paint) {
+    const dash = 6.0;
+    const gap = 4.0;
+    final total = (b - a).distance;
+    if (total == 0) return;
+    final dir = (b - a) / total;
+    double t = 0;
+    while (t < total) {
+      final double end = (t + dash).clamp(0.0, total).toDouble();
+      canvas.drawLine(a + dir * t, a + dir * end, paint);
+      t += dash + gap;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PlateModePainter old) =>
+      old.mode != mode || old.lineColor != lineColor;
+}

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'analysis/plate_calculator.dart';
+import 'tap_capture_screen.dart';
 import 'wood_model.dart';
 import 'wood_storage.dart';
 
@@ -170,14 +171,15 @@ class _WoodScreenState extends State<WoodScreen> {
             const SizedBox(height: 24),
             _sectionTitle('Golpes medidos'),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: _numberField(_fLCtrl, 'Longitud. fL', 'Hz')),
-                const SizedBox(width: 8),
-                Expanded(child: _numberField(_fCCtrl, 'Transv. fC', 'Hz')),
-                const SizedBox(width: 8),
-                Expanded(child: _numberField(_fTCtrl, 'Torsión fT', 'Hz')),
-              ],
+            _tapField(_fLCtrl, 'Longitudinal fL', PlateMode.longitudinal),
+            const SizedBox(height: 12),
+            _tapField(_fCCtrl, 'Transversal fC', PlateMode.cross),
+            const SizedBox(height: 12),
+            _tapField(_fTCtrl, 'Torsión fT', PlateMode.twist),
+            const SizedBox(height: 8),
+            Text(
+              'Pulsa el micrófono para medir cada golpe (media de varios).',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 16),
             Text(
@@ -240,6 +242,43 @@ class _WoodScreenState extends State<WoodScreen> {
         isDense: true,
       ),
     );
+  }
+
+  /// Campo de frecuencia de golpe con boton de microfono, que abre la
+  /// pantalla de captura de varios golpes y escribe aqui la media.
+  Widget _tapField(
+      TextEditingController c, String label, PlateMode mode) {
+    return TextField(
+      controller: c,
+      onChanged: (_) => _onChanged(),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(
+        labelText: label,
+        suffixText: 'Hz',
+        border: const OutlineInputBorder(),
+        isDense: true,
+        prefixIcon: IconButton(
+          icon: const Icon(Icons.mic),
+          tooltip: 'Medir con varios golpes',
+          onPressed: () => _measure(c, mode),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _measure(TextEditingController c, PlateMode mode) async {
+    final value = await Navigator.of(context).push<double>(
+      MaterialPageRoute(
+        builder: (_) => TapCaptureScreen(
+          mode: mode,
+          panelLengthMm: _wood.panelLength,
+          panelWidthMm: _wood.panelWidth,
+        ),
+      ),
+    );
+    if (value == null || !mounted) return;
+    c.text = value.toStringAsFixed(1);
+    _onChanged();
   }
 
   Widget _buildResults() {
