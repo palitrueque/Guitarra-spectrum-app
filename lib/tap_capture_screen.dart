@@ -274,6 +274,33 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
                 style: Theme.of(context).textTheme.bodySmall,
                 textAlign: TextAlign.center,
               ),
+              if (_result!.frequencies[_peakIndex!] >=
+                  0.95 * widget.maxFrequency) ...[
+                const SizedBox(height: 12),
+                Card(
+                  color: Colors.orange.shade50,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.warning_amber,
+                            color: Colors.orange.shade800),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'El pico está en el límite del rango analizado '
+                            '(${widget.maxFrequency.toStringAsFixed(0)} Hz): '
+                            'puede que el modo real esté más arriba. '
+                            '¿Es un listón? Usa una ficha de listón.',
+                            style: TextStyle(color: Colors.orange.shade900),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               _buildStats(_stats!),
             ],
