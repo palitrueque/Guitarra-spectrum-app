@@ -44,7 +44,9 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
     _f1Ctrl = TextEditingController(text: _fmt(_item.f1));
     _addedMassCtrl = TextEditingController(text: _fmt(_item.addedMassG));
     _fuCtrl = TextEditingController(text: _fmt(_item.fu));
-    _testMassCtrl = TextEditingController(text: _fmt(_item.testMassKg));
+    // La masa se escribe en gramos; el modelo la guarda en kg.
+    _testMassCtrl = TextEditingController(
+        text: _fmt(_item.testMassKg == null ? null : _item.testMassKg! * 1000));
     _deflectionCtrl = TextEditingController(text: _fmt(_item.deflectionMm));
   }
 
@@ -71,7 +73,8 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
       _item.f1 = _parse(_f1Ctrl.text);
       _item.addedMassG = _parse(_addedMassCtrl.text);
       _item.fu = _parse(_fuCtrl.text);
-      _item.testMassKg = _parse(_testMassCtrl.text);
+      final testMassG = _parse(_testMassCtrl.text);
+      _item.testMassKg = testMassG == null ? null : testMassG / 1000;
       _item.deflectionMm = _parse(_deflectionCtrl.text);
       _isDirty = true;
     });
@@ -217,7 +220,7 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
         Row(
           children: [
             Expanded(
-                child: _numberField(_testMassCtrl, 'Masa de prueba', 'kg')),
+                child: _numberField(_testMassCtrl, 'Masa de prueba', 'g')),
             const SizedBox(width: 12),
             Expanded(
                 child: _numberField(_deflectionCtrl, 'Deflexión', 'mm')),

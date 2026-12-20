@@ -104,7 +104,7 @@ class _MonopoleListScreenState extends State<MonopoleListScreen> {
         ? 'Metodo dinamico: f0 ${item.f0 ?? '-'} Hz, f1 ${item.f1 ?? '-'} Hz, '
             'masa ${item.addedMassG ?? '-'} g'
         : 'Metodo estatico: fu ${item.fu ?? '-'} Hz, masa '
-            '${item.testMassKg ?? '-'} kg, deflexion ${item.deflectionMm ?? '-'} mm');
+            '${item.testMassKg == null ? '-' : (item.testMassKg! * 1000).toStringAsFixed(0)} g, deflexion ${item.deflectionMm ?? '-'} mm');
     if (r != null) {
       lines.add('K: ${r.stiffness.toStringAsFixed(0)} N/m');
       lines.add('Meff: ${(r.effectiveMassKg * 1000).toStringAsFixed(1)} g');
