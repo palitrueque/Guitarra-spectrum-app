@@ -7,6 +7,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
 
 import 'analysis/analysis_screen.dart';
+import 'live_hit_counter.dart';
 import 'recording_storage.dart';
 
 class RecorderScreen extends StatefulWidget {
@@ -25,8 +26,18 @@ class _RecorderScreenState extends State<RecorderScreen> {
   Timer? _timer;
   String _statusMessage = 'Listo para grabar';
 
+  // Golpes: null = libre (parar a mano, como siempre); 3 o 5 = contador
+  // en directo y parada automatica al llegar.
+  int? _targetHits = 5;
+  static const int _maxSeconds = 60;
+  final LiveHitCounter _hitCounter = LiveHitCounter();
+  StreamSubscription<Amplitude>? _ampSub;
+  Timer? _autoStopTimer;
+
   @override
   void dispose() {
+    _ampSub?.cancel();
+    _autoStopTimer?.cancel();
     _timer?.cancel();
     _audioRecorder.dispose();
     super.dispose();
@@ -77,7 +88,22 @@ class _RecorderScreenState extends State<RecorderScreen> {
       setState(() {
         _elapsed += const Duration(seconds: 1);
       });
+      // Seguridad: en modo con golpes, si no llegan todos, para igualmente.
+      if (_targetHits != null &&
+          _isRecording &&
+          _elapsed.inSeconds >= _maxSeconds) {
+        _stopRecording();
+      }
     });
+
+    _hitCounter.reset();
+    _ampSub?.cancel();
+    _ampSub = null;
+    if (_targetHits != null) {
+      _ampSub = _audioRecorder
+          .onAmplitudeChanged(const Duration(milliseconds: 20))
+          .listen(_onAmplitude);
+    }
 
     setState(() {
       _isRecording = true;
@@ -86,7 +112,26 @@ class _RecorderScreenState extends State<RecorderScreen> {
     });
   }
 
+  void _onAmplitude(Amplitude amp) {
+    if (!_isRecording || _targetHits == null) return;
+    if (_hitCounter.feed(amp.current)) {
+      setState(() {});
+      if (_hitCounter.count >= _targetHits! && _autoStopTimer == null) {
+        // Espera 1 s para que la ultima vibracion quede grabada.
+        _autoStopTimer = Timer(const Duration(seconds: 1), () {
+          if (_isRecording) _stopRecording();
+        });
+      }
+    }
+  }
+
   Future<void> _stopRecording() async {
+    if (!_isRecording) return;
+    _isRecording = false;
+    _ampSub?.cancel();
+    _ampSub = null;
+    _autoStopTimer?.cancel();
+    _autoStopTimer = null;
     final path = await _audioRecorder.stop();
     _timer?.cancel();
 
@@ -198,6 +243,7 @@ class _RecorderScreenState extends State<RecorderScreen> {
         centerTitle: true,
       ),
       body: Center(
+        child: SingleChildScrollView(
         child: Padding(
           padding: const EdgeInsets.all(24.0),
           child: Column(
@@ -221,7 +267,43 @@ class _RecorderScreenState extends State<RecorderScreen> {
                 style: Theme.of(context).textTheme.bodyMedium,
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 32),
+              if (_isRecording && _targetHits != null) ...[
+                const SizedBox(height: 16),
+                Text(
+                  '${_hitCounter.count} / $_targetHits',
+                  style: TextStyle(
+                    fontSize: 56,
+                    fontWeight: FontWeight.bold,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                Text(
+                  _hitCounter.count >= _targetHits!
+                      ? 'Completado, parando...'
+                      : 'Se parará sola al llegar a $_targetHits golpes',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Text('Golpes:  '),
+                  SegmentedButton<int>(
+                    segments: const [
+                      ButtonSegment(value: 0, label: Text('Libre')),
+                      ButtonSegment(value: 3, label: Text('3')),
+                      ButtonSegment(value: 5, label: Text('5')),
+                    ],
+                    selected: {_targetHits ?? 0},
+                    onSelectionChanged: _isRecording
+                        ? null
+                        : (sel) => setState(() =>
+                            _targetHits = sel.first == 0 ? null : sel.first),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
               FilledButton.icon(
                 onPressed: _toggleRecording,
                 icon: Icon(_isRecording ? Icons.stop : Icons.fiber_manual_record),
@@ -247,6 +329,7 @@ class _RecorderScreenState extends State<RecorderScreen> {
               ],
             ],
           ),
+        ),
         ),
       ),
     );

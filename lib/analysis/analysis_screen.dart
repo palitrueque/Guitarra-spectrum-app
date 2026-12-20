@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import 'fft_processor.dart';
 import 'more_analysis_screen.dart';
+import 'multi_hit.dart';
 import 'note_map.dart';
 import 'wav_reader.dart';
 
@@ -25,6 +26,13 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   final int _nfft = 65536;
   bool? _lastIsLandscape;
   int? _selectedIndex;
+
+  // Varios golpes: espectro medio (si hay 2 o mas) y el del golpe mas
+  // fuerte (el analisis de siempre). El interruptor elige cual se muestra.
+  MultiHitResult? _multi;
+  SpectrumResult? _singleFull;
+  SpectrumResult? _avgFull;
+  bool _useAverage = true;
   Offset? _touchPosition;
   int? _sampleRate;
   int? _bitsPerSample;
@@ -54,11 +62,41 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 
     try {
       final wav = await WavReader.readFile(widget.wavFilePath);
-      final fullSpectrum = FftProcessor.computeSpectrum(wav, nfft: _nfft);
+      final singleFull = FftProcessor.computeSpectrum(wav, nfft: _nfft);
+
+      // Si la grabacion tiene varios golpes, espectro medio de todos.
+      MultiHitResult? multi;
+      SpectrumResult? avgFull;
+      final hits = MultiHitAnalyzer.detectHits(wav.samples, wav.sampleRate);
+      if (hits.length >= 2) {
+        multi = MultiHitAnalyzer.analyze(
+          wav,
+          nfft: _nfft,
+          fMin: 0,
+          fMax: wav.sampleRate / 2,
+        );
+        if (multi != null && multi.hitCount >= 2) {
+          avgFull = SpectrumResult(
+            frequencies: multi.frequencies,
+            magnitudes: multi.averageMagnitudes,
+            frequencyResolution: multi.frequencyResolution,
+            peakFrequency: 0,
+            peakMagnitude: 0,
+          ).sliceRange(0, wav.sampleRate / 2); // calcula el pico
+        } else {
+          multi = null;
+        }
+      }
+
+      final fullSpectrum =
+          (_useAverage && avgFull != null) ? avgFull : singleFull;
       // Nos quedamos con el rango 0-1190 Hz, igual que la Figura 2 de MATLAB.
       final spectrum = fullSpectrum.sliceRange(0, 1190);
 
       setState(() {
+        _multi = multi;
+        _singleFull = singleFull;
+        _avgFull = avgFull;
         _spectrum = spectrum;
         _fullSpectrum = fullSpectrum;
         // Recuadro abierto desde el inicio en el pico de mayor amplitud.
@@ -155,6 +193,24 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                 ),
               ],
             ),
+            if (_multi != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _showingAverage
+                          ? 'Media de ${_multi!.hitCount} golpes'
+                          : 'Solo el golpe más fuerte',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const Text('Media', style: TextStyle(fontSize: 12)),
+                  Switch(
+                    value: _useAverage,
+                    onChanged: _setUseAverage,
+                  ),
+                ],
+              ),
             // DIAGNOSTICO (oculto visualmente, mantener para uso futuro):
             // descomenta el bloque siguiente para ver sample rate, bits,
             // canales y duracion calculada del archivo WAV.
@@ -280,6 +336,20 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   /// (sube por la pendiente mas empinada hasta que ya no se puede subir
   /// mas), asi el punto seleccionado cae siempre justo en la cresta de
   /// un pico en vez de en cualquier punto intermedio de la curva.
+  bool get _showingAverage => _useAverage && _avgFull != null;
+
+  void _setUseAverage(bool value) {
+    final full = (value && _avgFull != null) ? _avgFull! : _singleFull!;
+    final spectrum = full.sliceRange(0, 1190);
+    setState(() {
+      _useAverage = value;
+      _fullSpectrum = full;
+      _spectrum = spectrum;
+      _selectedIndex = _strongestPeakIndex(spectrum);
+      _touchPosition = null;
+    });
+  }
+
   int? _strongestPeakIndex(SpectrumResult spectrum) {
     final mag = spectrum.magnitudes;
     if (mag.isEmpty) return null;
@@ -454,6 +524,20 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                           fontSize: 12,
                         ),
                       ),
+                      if (_showingAverage)
+                        Builder(builder: (context) {
+                          final st = _multi!.statsForPeak(selected);
+                          return Text(
+                            'Media golpes: ${st.mean.toStringAsFixed(2)} ± '
+                            '${st.stdDev.toStringAsFixed(2)} Hz '
+                            '(${st.usedCount} de ${st.hits.length})',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          );
+                        }),
                       Text(
                         'Amplitud: ${spectrum.magnitudes[selected].toStringAsFixed(3)}',
                         style: const TextStyle(
