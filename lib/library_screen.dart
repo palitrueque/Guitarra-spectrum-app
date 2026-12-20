@@ -5,7 +5,6 @@ import 'package:share_plus/share_plus.dart';
 
 import 'analysis/analysis_screen.dart';
 import 'compare_screen.dart';
-import 'woods_list_screen.dart';
 import 'recorder_screen.dart';
 import 'recording_storage.dart';
 
@@ -186,7 +185,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       appBar: AppBar(
         title: Text(_isComparing
             ? 'Selecciona hasta $_maxCompare (${_selectedPaths.length})'
-            : 'Guitarra Spectrum'),
+            : 'Analizar guitarra'),
         centerTitle: true,
       ),
       body: _buildBody(),
@@ -218,7 +217,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ),
         const SizedBox(height: 8),
-        // Fila de 3 botones secundarios
+        // Fila de botones secundarios
         Row(
           children: [
             Expanded(
@@ -237,21 +236,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 onPressed: _importFile,
                 icon: const Icon(Icons.file_upload_outlined, size: 18),
                 label: const Text('Importar'),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const WoodsListScreen(),
-                  ),
-                ),
-                icon: const Icon(Icons.library_books_outlined, size: 18),
-                label: const Text('Fichas'),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),

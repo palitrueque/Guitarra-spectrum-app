@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'library_screen.dart';
+import 'home_screen.dart';
 
 void main() {
   runApp(const GuitarraSpectrumApp());
@@ -17,7 +17,7 @@ class GuitarraSpectrumApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
         useMaterial3: true,
       ),
-      home: const LibraryScreen(),
+      home: const HomeScreen(),
     );
   }
 }
