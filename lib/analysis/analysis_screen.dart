@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'fft_processor.dart';
 import 'more_analysis_screen.dart';
 import 'multi_hit.dart';
+import '../recording_notes.dart';
 import 'note_map.dart';
 import 'wav_reader.dart';
 
@@ -33,6 +34,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   SpectrumResult? _singleFull;
   SpectrumResult? _avgFull;
   bool _useAverage = true;
+  String? _note;
   Offset? _touchPosition;
   int? _sampleRate;
   int? _bitsPerSample;
@@ -62,6 +64,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 
     try {
       final wav = await WavReader.readFile(widget.wavFilePath);
+      final note = await RecordingNotes.get(widget.wavFilePath);
       final singleFull = FftProcessor.computeSpectrum(wav, nfft: _nfft);
 
       // Si la grabacion tiene varios golpes, espectro medio de todos.
@@ -94,6 +97,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       final spectrum = fullSpectrum.sliceRange(0, 1190);
 
       setState(() {
+        _note = note;
         _multi = multi;
         _singleFull = singleFull;
         _avgFull = avgFull;
@@ -193,6 +197,28 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                 ),
               ],
             ),
+            if (_note != null && _note!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.sticky_note_2_outlined,
+                        size: 16, color: Colors.grey.shade700),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _note!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontStyle: FontStyle.italic,
+                          color: Colors.grey.shade800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (_multi != null)
               Row(
                 children: [

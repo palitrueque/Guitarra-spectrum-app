@@ -5,7 +5,11 @@ import 'package:share_plus/share_plus.dart';
 
 import 'analysis/analysis_screen.dart';
 import 'compare_screen.dart';
+import 'monopole_model.dart';
 import 'monopole_storage.dart';
+import 'recording_notes.dart';
+import 'wav_metadata.dart';
+import 'package:path_provider/path_provider.dart';
 import 'recorder_screen.dart';
 import 'recording_storage.dart';
 
@@ -18,6 +22,7 @@ class LibraryScreen extends StatefulWidget {
 
 class _LibraryScreenState extends State<LibraryScreen> {
   List<RecordingInfo> _recordings = [];
+  Map<String, String> _notes = {};
   bool _isLoading = true;
   bool _isComparing = false;
   final Set<String> _selectedPaths = {};
@@ -32,8 +37,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _load() async {
     setState(() => _isLoading = true);
     final recordings = await RecordingStorage.listRecordings();
+    final notes = await RecordingNotes.loadAll();
+    if (!mounted) return;
     setState(() {
       _recordings = recordings;
+      _notes = notes;
       _isLoading = false;
     });
   }
@@ -66,7 +74,65 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
     if (name == null) return;
 
-    await RecordingStorage.importFile(pickedPath, name);
+    final imported = await RecordingStorage.importFile(pickedPath, name);
+
+    // Si el .wav lleva datos de la app (nota, monopolo), se recuperan.
+    final meta = await WavMetadata.read(imported.path);
+    final restored = <String>[];
+    if (meta != null) {
+      final note = meta['note'] as String?;
+      if (note != null && note.trim().isNotEmpty) {
+        await RecordingNotes.set(imported.path, note);
+        restored.add('nota');
+      }
+      final mono = meta['monopole'];
+      if (mono is Map) {
+        final json = Map<String, dynamic>.from(mono);
+        json['id'] = MonopoleStorage.generateId();
+        json['recordingPath'] = imported.path;
+        json['name'] = name;
+        await MonopoleStorage.add(MonopoleModel.fromJson(json));
+        restored.add('medida de monopolo');
+      }
+    }
+    if (restored.isNotEmpty && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Importada con ${restored.join(' y ')}')),
+      );
+    }
+    _load();
+  }
+
+  Future<void> _editNote(RecordingInfo info) async {
+    final controller = TextEditingController(text: _notes[info.file.path]);
+    final note = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Nota: ${info.name}'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 3,
+          maxLines: 8,
+          decoration: const InputDecoration(
+            hintText: 'Ej: quitado 1 mm a la vareta 3',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(null),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    if (note == null) return;
+    await RecordingNotes.set(info.file.path, note);
     _load();
   }
 
@@ -106,14 +172,37 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (newName == null || newName.trim() == info.name) return;
     final renamed = await RecordingStorage.renameRecording(info.file, newName);
     await MonopoleStorage.relinkRecording(info.file.path, renamed.path);
+    await RecordingNotes.relink(info.file.path, renamed.path);
     _load();
   }
 
   Future<void> _share(RecordingInfo info) async {
+    // Si la grabacion tiene nota o medida de monopolo, se comparte una
+    // copia del .wav con esos datos dentro (se sigue abriendo igual).
+    final note = _notes[info.file.path];
+    final mono = await MonopoleStorage.findByRecording(info.file.path);
+    String sharePath = info.file.path;
+    if ((note != null && note.isNotEmpty) || mono != null) {
+      final meta = <String, dynamic>{'version': 1};
+      if (note != null && note.isNotEmpty) meta['note'] = note;
+      if (mono != null) {
+        final json = mono.toJson()
+          ..remove('id')
+          ..remove('recordingPath');
+        meta['monopole'] = json;
+      }
+      final dir = await getTemporaryDirectory();
+      final fileName = info.file.path.split(RegExp(r'[\\/]')).last;
+      final copy = await WavMetadata.writeCopy(
+          info.file.path, '${dir.path}/$fileName', meta);
+      sharePath = copy.path;
+    }
     await SharePlus.instance.share(
       ShareParams(
-        files: [XFile(info.file.path)],
-        text: 'Grabacion: ${info.name}',
+        files: [XFile(sharePath)],
+        text: note == null || note.isEmpty
+            ? 'Grabacion: ${info.name}'
+            : 'Grabacion: ${info.name}\nNota: $note',
       ),
     );
   }
@@ -178,6 +267,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (confirmed == true) {
       await RecordingStorage.deleteRecording(info.file);
       await MonopoleStorage.deleteByRecording(info.file.path);
+      await RecordingNotes.delete(info.file.path);
       _load();
     }
   }
@@ -328,7 +418,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
             title: Text(info.name),
             subtitle: Text(
               '${DateFormat('dd/MM/yyyy HH:mm').format(info.modified)}  '
-              '|  ${(info.sizeBytes / 1024).toStringAsFixed(1)} KB',
+              '|  ${(info.sizeBytes / 1024).toStringAsFixed(1)} KB'
+              '${_notes[info.file.path] != null ? '\n${_notes[info.file.path]!.split('\n').first}' : ''}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
             onTap: _isComparing
                 ? () => _toggleSelected(info)
@@ -346,6 +439,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     onSelected: (value) {
                       if (value == 'share') _share(info);
                       if (value == 'rename') _rename(info);
+                      if (value == 'note') _editNote(info);
                       if (value == 'delete') _delete(info);
                     },
                     itemBuilder: (context) => [
@@ -353,6 +447,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           value: 'share', child: Text('Compartir')),
                       const PopupMenuItem(
                           value: 'rename', child: Text('Renombrar')),
+                      const PopupMenuItem(
+                          value: 'note', child: Text('Editar nota')),
                       const PopupMenuItem(
                           value: 'delete', child: Text('Borrar')),
                     ],

@@ -9,6 +9,7 @@ import 'package:record/record.dart';
 
 import 'analysis/analysis_screen.dart';
 import 'live_hit_counter.dart';
+import 'recording_notes.dart';
 import 'recording_storage.dart';
 
 class RecorderScreen extends StatefulWidget {
@@ -173,14 +174,34 @@ class _RecorderScreenState extends State<RecorderScreen> {
     if (!await tempFile.exists()) return;
 
     final nameController = TextEditingController(text: _suggestedName());
+    final noteController = TextEditingController();
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Guardar grabacion'),
-        content: TextField(
-          controller: nameController,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Nombre del archivo'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                autofocus: true,
+                decoration:
+                    const InputDecoration(labelText: 'Nombre del archivo'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteController,
+                minLines: 2,
+                maxLines: 5,
+                decoration: const InputDecoration(
+                  labelText: 'Nota (opcional)',
+                  hintText: 'Ej: tapa rebajada a 2,4 mm en el lóbulo inferior',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -197,6 +218,7 @@ class _RecorderScreenState extends State<RecorderScreen> {
     if (name == null) return;
 
     final savedFile = await RecordingStorage.saveRecording(tempFile, name);
+    await RecordingNotes.set(savedFile.path, noteController.text);
 
     if (!mounted) return;
     final dir = await RecordingStorage.recordingsDir();
