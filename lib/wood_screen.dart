@@ -331,6 +331,11 @@ class _WoodScreenState extends State<WoodScreen> {
             _resultRow('EC', gpa(r.eC)),
             _resultRow('EL / EC', r.eLOverEC.toStringAsFixed(2)),
             _resultRow('GLC', gpa(r.gLC)),
+            const Divider(height: 24),
+            _resultRow('Velocidad cL', '${r.speedL.toStringAsFixed(0)} m/s'),
+            _resultRow('Velocidad cC', '${r.speedC.toStringAsFixed(0)} m/s'),
+            _resultRow(
+                'Índice de radiación R', r.radiationRatio.toStringAsFixed(1)),
           ],
         ),
       ),

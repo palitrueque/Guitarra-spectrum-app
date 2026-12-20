@@ -104,6 +104,7 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
     } else {
       parts.add('${r.density.toStringAsFixed(0)} kg/m³');
       parts.add('EL/EC ${r.eLOverEC.toStringAsFixed(1)}');
+      parts.add('R ${r.radiationRatio.toStringAsFixed(1)}');
       if (r.targetThicknessMm != null) {
         parts.add('${r.targetThicknessMm!.toStringAsFixed(2)} mm');
       }

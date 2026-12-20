@@ -20,6 +20,15 @@ class PlateResult {
   });
 
   double get eLOverEC => eC > 0 ? eL / eC : 0;
+
+  /// Velocidad del sonido a lo largo de la veta: c = √(EL/ρ), en m/s.
+  double get speedL => math.sqrt(eL / density);
+
+  /// Velocidad del sonido a traves de la veta: c = √(EC/ρ), en m/s.
+  double get speedC => math.sqrt(eC / density);
+
+  /// Indice de radiacion a lo largo de la veta: R = cL/ρ, en m⁴/(kg·s).
+  double get radiationRatio => speedL / density;
 }
 
 /// Calculo de grosor de placa segun Gore & Gilet, "Design" (4.5.2-4.5.3),
