@@ -266,14 +266,6 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
               const Center(child: CircularProgressIndicator()),
             ],
             if (_result != null && _stats != null) ...[
-              const SizedBox(height: 16),
-              _buildChart(_result!),
-              const SizedBox(height: 4),
-              Text(
-                'Toca otro pico si el modo que buscas no es el marcado.',
-                style: Theme.of(context).textTheme.bodySmall,
-                textAlign: TextAlign.center,
-              ),
               if (_result!.frequencies[_peakIndex!] >=
                   0.95 * widget.maxFrequency) ...[
                 const SizedBox(height: 12),
@@ -301,6 +293,14 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
                   ),
                 ),
               ],
+              const SizedBox(height: 16),
+              _buildChart(_result!),
+              const SizedBox(height: 4),
+              Text(
+                'Toca otro pico si el modo que buscas no es el marcado.',
+                style: Theme.of(context).textTheme.bodySmall,
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 12),
               _buildStats(_stats!),
             ],
