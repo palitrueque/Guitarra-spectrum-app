@@ -5,7 +5,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'analysis/analysis_screen.dart';
 import 'compare_screen.dart';
-import 'instruments_list_screen.dart';
+import 'woods_list_screen.dart';
 import 'recorder_screen.dart';
 import 'recording_storage.dart';
 
@@ -247,7 +247,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               child: OutlinedButton.icon(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => const InstrumentsListScreen(),
+                    builder: (_) => const WoodsListScreen(),
                   ),
                 ),
                 icon: const Icon(Icons.library_books_outlined, size: 18),

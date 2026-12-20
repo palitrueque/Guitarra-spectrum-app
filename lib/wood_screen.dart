@@ -1,0 +1,313 @@
+import 'package:flutter/material.dart';
+
+import 'analysis/plate_calculator.dart';
+import 'wood_model.dart';
+import 'wood_storage.dart';
+
+/// Ficha de una placa de madera: datos de entrada y resultados en vivo
+/// (grosor recomendado segun Gore & Gilet).
+class WoodScreen extends StatefulWidget {
+  final WoodModel wood;
+
+  const WoodScreen({super.key, required this.wood});
+
+  @override
+  State<WoodScreen> createState() => _WoodScreenState();
+}
+
+class _WoodScreenState extends State<WoodScreen> {
+  late WoodModel _wood;
+  bool _isDirty = false;
+
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _speciesCtrl;
+  late final TextEditingController _targetFreqCtrl;
+  late final TextEditingController _boxLengthCtrl;
+  late final TextEditingController _lowerBoutCtrl;
+  late final TextEditingController _panelLengthCtrl;
+  late final TextEditingController _panelWidthCtrl;
+  late final TextEditingController _panelThicknessCtrl;
+  late final TextEditingController _massCtrl;
+  late final TextEditingController _fLCtrl;
+  late final TextEditingController _fCCtrl;
+  late final TextEditingController _fTCtrl;
+
+  static String _fmt(double? v) {
+    if (v == null) return '';
+    return v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+  }
+
+  /// Acepta coma o punto como separador decimal.
+  static double? _parse(String s) =>
+      double.tryParse(s.trim().replaceAll(',', '.'));
+
+  @override
+  void initState() {
+    super.initState();
+    _wood = widget.wood;
+    _nameCtrl = TextEditingController(text: _wood.name);
+    _speciesCtrl = TextEditingController(text: _wood.species);
+    _targetFreqCtrl = TextEditingController(text: _fmt(_wood.targetFreq));
+    _boxLengthCtrl = TextEditingController(text: _fmt(_wood.boxLength));
+    _lowerBoutCtrl = TextEditingController(text: _fmt(_wood.lowerBout));
+    _panelLengthCtrl = TextEditingController(text: _fmt(_wood.panelLength));
+    _panelWidthCtrl = TextEditingController(text: _fmt(_wood.panelWidth));
+    _panelThicknessCtrl =
+        TextEditingController(text: _fmt(_wood.panelThickness));
+    _massCtrl = TextEditingController(text: _fmt(_wood.mass));
+    _fLCtrl = TextEditingController(text: _fmt(_wood.fL));
+    _fCCtrl = TextEditingController(text: _fmt(_wood.fC));
+    _fTCtrl = TextEditingController(text: _fmt(_wood.fT));
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      _nameCtrl,
+      _speciesCtrl,
+      _targetFreqCtrl,
+      _boxLengthCtrl,
+      _lowerBoutCtrl,
+      _panelLengthCtrl,
+      _panelWidthCtrl,
+      _panelThicknessCtrl,
+      _massCtrl,
+      _fLCtrl,
+      _fCCtrl,
+      _fTCtrl,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _onChanged() {
+    setState(() {
+      _wood.name = _nameCtrl.text;
+      _wood.species = _speciesCtrl.text;
+      _wood.targetFreq = _parse(_targetFreqCtrl.text);
+      _wood.boxLength = _parse(_boxLengthCtrl.text);
+      _wood.lowerBout = _parse(_lowerBoutCtrl.text);
+      _wood.panelLength = _parse(_panelLengthCtrl.text);
+      _wood.panelWidth = _parse(_panelWidthCtrl.text);
+      _wood.panelThickness = _parse(_panelThicknessCtrl.text);
+      _wood.mass = _parse(_massCtrl.text);
+      _wood.fL = _parse(_fLCtrl.text);
+      _wood.fC = _parse(_fCCtrl.text);
+      _wood.fT = _parse(_fTCtrl.text);
+      _isDirty = true;
+    });
+  }
+
+  Future<void> _save() async {
+    await WoodStorage.update(_wood);
+    if (!mounted) return;
+    setState(() => _isDirty = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Ficha guardada')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_wood.name.isEmpty ? 'Ficha de madera' : _wood.name),
+        centerTitle: true,
+        actions: [
+          if (_isDirty)
+            IconButton(
+              onPressed: _save,
+              icon: const Icon(Icons.save),
+              tooltip: 'Guardar',
+            ),
+        ],
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _textField(_nameCtrl, 'Nombre', bold: true),
+            const SizedBox(height: 12),
+            _textField(_speciesCtrl, 'Especie', hint: 'Ej: Abeto alemán'),
+            const SizedBox(height: 16),
+            _buildResults(),
+            const SizedBox(height: 24),
+            _sectionTitle('Guitarra objetivo'),
+            const SizedBox(height: 12),
+            _numberField(_targetFreqCtrl, 'Frecuencia objetivo', 'Hz'),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                    child: _numberField(_boxLengthCtrl, 'Largo caja', 'mm')),
+                const SizedBox(width: 12),
+                Expanded(
+                    child:
+                        _numberField(_lowerBoutCtrl, 'Lóbulo inferior', 'mm')),
+              ],
+            ),
+            const SizedBox(height: 24),
+            _sectionTitle('Panel'),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: _numberField(_panelLengthCtrl, 'Largo', 'mm')),
+                const SizedBox(width: 12),
+                Expanded(child: _numberField(_panelWidthCtrl, 'Ancho', 'mm')),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                    child: _numberField(_panelThicknessCtrl, 'Grosor', 'mm')),
+                const SizedBox(width: 12),
+                Expanded(child: _numberField(_massCtrl, 'Peso', 'g')),
+              ],
+            ),
+            const SizedBox(height: 24),
+            _sectionTitle('Golpes medidos'),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: _numberField(_fLCtrl, 'Longitud. fL', 'Hz')),
+                const SizedBox(width: 8),
+                Expanded(child: _numberField(_fCCtrl, 'Transv. fC', 'Hz')),
+                const SizedBox(width: 8),
+                Expanded(child: _numberField(_fTCtrl, 'Torsión fT', 'Hz')),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Cálculo según Gore & Gilet, "Design" (4.5.2–4.5.3), '
+              'igual que la calculadora Plate Thickness de Rick Molloy.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 32),
+          ],
+        ),
+      ),
+      bottomNavigationBar: _isDirty
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: FilledButton.icon(
+                  onPressed: _save,
+                  icon: const Icon(Icons.save),
+                  label: const Text('Guardar cambios'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+            )
+          : null,
+    );
+  }
+
+  Widget _sectionTitle(String title) {
+    return Text(title, style: Theme.of(context).textTheme.titleMedium);
+  }
+
+  Widget _textField(TextEditingController c, String label,
+      {String? hint, bool bold = false}) {
+    return TextField(
+      controller: c,
+      onChanged: (_) => _onChanged(),
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+      style: bold
+          ? const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)
+          : null,
+    );
+  }
+
+  Widget _numberField(TextEditingController c, String label, String unit) {
+    return TextField(
+      controller: c,
+      onChanged: (_) => _onChanged(),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(
+        labelText: label,
+        suffixText: unit,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+    );
+  }
+
+  Widget _buildResults() {
+    final PlateResult? r = _wood.result;
+    final scheme = Theme.of(context).colorScheme;
+
+    if (r == null) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            'Rellena las medidas del panel, el peso y los tres golpes '
+            'para ver los resultados.',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        ),
+      );
+    }
+
+    String gpa(double pa) => '${(pa / 1e9).toStringAsFixed(2)} GPa';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Grosor recomendado',
+                style: Theme.of(context).textTheme.labelLarge),
+            const SizedBox(height: 4),
+            Text(
+              r.targetThicknessMm != null
+                  ? '${r.targetThicknessMm!.toStringAsFixed(2)} mm'
+                  : '— (falta la guitarra objetivo)',
+              style: TextStyle(
+                fontSize: r.targetThicknessMm != null ? 32 : 16,
+                fontWeight: FontWeight.bold,
+                color: scheme.primary,
+              ),
+            ),
+            const Divider(height: 24),
+            _resultRow(
+              'Peso final del panel',
+              r.projectedMassG != null
+                  ? '${r.projectedMassG!.toStringAsFixed(1)} g'
+                  : '—',
+            ),
+            _resultRow('Densidad ρ', '${r.density.toStringAsFixed(1)} kg/m³'),
+            _resultRow('EL', gpa(r.eL)),
+            _resultRow('EC', gpa(r.eC)),
+            _resultRow('EL / EC', r.eLOverEC.toStringAsFixed(2)),
+            _resultRow('GLC', gpa(r.gLC)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _resultRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(color: Colors.grey)),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+}
