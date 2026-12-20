@@ -61,6 +61,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       setState(() {
         _spectrum = spectrum;
         _fullSpectrum = fullSpectrum;
+        // Recuadro abierto desde el inicio en el pico de mayor amplitud.
+        _selectedIndex = _strongestPeakIndex(spectrum);
         _wav = wav;
         _sampleRate = wav.sampleRate;
         _bitsPerSample = wav.bitsPerSample;
@@ -278,6 +280,16 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   /// (sube por la pendiente mas empinada hasta que ya no se puede subir
   /// mas), asi el punto seleccionado cae siempre justo en la cresta de
   /// un pico en vez de en cualquier punto intermedio de la curva.
+  int? _strongestPeakIndex(SpectrumResult spectrum) {
+    final mag = spectrum.magnitudes;
+    if (mag.isEmpty) return null;
+    int best = 0;
+    for (int i = 1; i < mag.length; i++) {
+      if (mag[i] > mag[best]) best = i;
+    }
+    return best;
+  }
+
   int _snapToNearestPeak(SpectrumResult spectrum, int fromIndex) {
     final mag = spectrum.magnitudes;
     int idx = fromIndex.clamp(0, mag.length - 1);
@@ -451,7 +463,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                         ),
                       ),
                       Text(
-                        'Nota mas cercana: ${NoteMap.nearestNoteName(spectrum.frequencies[selected])}',
+                        'Nota mas cercana: ${NoteMap.nearestNoteName(spectrum.frequencies[selected])}, ${NoteMap.centsText(spectrum.frequencies[selected])}',
                         style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.bold,

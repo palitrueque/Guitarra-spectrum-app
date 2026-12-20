@@ -37,6 +37,23 @@ class NoteMap {
     return '${names[noteIndex]}$octave';
   }
 
+  /// Desviacion en cents respecto a la nota mas cercana (la misma que
+  /// devuelve [nearestNoteName]): negativo = por debajo de la nota,
+  /// positivo = por encima.
+  static double centsFromNearest(double frequencyHz) {
+    if (frequencyHz <= 0) return 0;
+    final exactMidi = 69 + 12 * (math.log(frequencyHz / 440) / math.ln2);
+    return (exactMidi - exactMidi.round()) * 100;
+  }
+
+  /// Texto "faltan X cents" / "se pasa X cents" / "afinada".
+  static String centsText(double frequencyHz) {
+    final c = centsFromNearest(frequencyHz);
+    final abs = c.abs().round();
+    if (abs < 1) return 'afinada';
+    return c < 0 ? 'faltan $abs cents' : 'se pasa $abs cents';
+  }
+
   static List<NoteMarker> buildMarkers() {
     const e2 = 20;
     final noctave = List.generate(4, (i) => e2 + i * 12); // E2, E3, E4, E5
