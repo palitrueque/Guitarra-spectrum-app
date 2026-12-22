@@ -665,7 +665,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     );
   }
 
-  /// Rango visible (50-500 Hz o completo) y escala en dB.
+  /// Rango visible (50-500 Hz o 0-1190 Hz) y escala en dB.
   Widget _buildViewControls() {
     return Wrap(
       spacing: 8,
@@ -678,7 +678,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
           onSelected: (_) => setState(() => _fullRange = false),
         ),
         ChoiceChip(
-          label: const Text('Completo'),
+          label: const Text('0–1190 Hz'),
           selected: _fullRange,
           onSelected: (_) => setState(() => _fullRange = true),
         ),

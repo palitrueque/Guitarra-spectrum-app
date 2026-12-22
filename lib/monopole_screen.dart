@@ -139,7 +139,10 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
               segments: const [
                 ButtonSegment(
                     value: GuitarType.classical, label: Text('Clásica')),
-                ButtonSegment(value: GuitarType.steel, label: Text('Acero')),
+                ButtonSegment(
+                    value: GuitarType.steel,
+                    label: Text('Cuerdas de acero',
+                        textAlign: TextAlign.center)),
                 ButtonSegment(value: GuitarType.other, label: Text('Otra')),
               ],
               selected: {_item.guitarType},
