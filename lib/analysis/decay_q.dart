@@ -9,10 +9,12 @@ import 'wav_reader.dart';
 /// propia ventana y el Q sale casi igual para todas las guitarras.
 ///
 /// Se sigue el nivel de una sola frecuencia con ventanas de Hann de
-/// 100 ms que avanzan 4 ms, y se ajusta una recta a su caida en dB:
+/// 200 ms que avanzan 4 ms, y se ajusta una recta a su caida en dB. Esa
+/// ventana separa modos a unos 10 Hz; si con ella no se puede medir, se
+/// prueba con 100 ms:
 /// Q = 27,2875 · f / (caida en dB por segundo).
 class DecayQ {
-  static const double _windowS = 0.1;
+  static const List<double> _windowsS = [0.2, 0.1];
   static const double _stepS = 0.004;
   static const double _skipS = 0.008; // contacto del golpe
   static const double _searchS = 0.06; // zona donde buscar el maximo
@@ -36,8 +38,20 @@ class DecayQ {
     final values = <double>[];
     for (int h = 0; h < starts.length; h++) {
       final end = h + 1 < starts.length ? starts[h + 1] : wav.samples.length;
-      final q = _forHit(wav.samples, wav.sampleRate, starts[h], end, frequency);
-      if (q != null) values.add(q);
+      for (final windowS in _windowsS) {
+        final q = _forHit(
+          wav.samples,
+          wav.sampleRate,
+          starts[h],
+          end,
+          frequency,
+          windowS,
+        );
+        if (q != null) {
+          values.add(q);
+          break;
+        }
+      }
     }
     if (values.isEmpty) return null;
     values.sort();
@@ -53,9 +67,10 @@ class DecayQ {
     int start,
     int end,
     double frequency,
+    double windowS,
   ) {
     if (frequency <= 0) return null;
-    final length = (_windowS * sampleRate).round();
+    final length = (windowS * sampleRate).round();
     final step = (_stepS * sampleRate).round();
     final first = start + (_skipS * sampleRate).round();
     // Como mucho 1,5 s de cada golpe.
