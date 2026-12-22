@@ -220,6 +220,7 @@ class MultiHitAnalyzer {
     int nfft = 65536,
     double fMin = 20,
     double fMax = 400,
+    bool longWindow = false,
   }) {
     final samples = wav.samples;
     final starts = detectHits(samples, wav.sampleRate);
@@ -239,7 +240,11 @@ class MultiHitAnalyzer {
         audioFormat: wav.audioFormat,
       );
       hitSpectra.add(
-        FftProcessor.computeSpectrum(segment, nfft: nfft).sliceRange(fMin, fMax),
+        FftProcessor.computeSpectrum(
+          segment,
+          nfft: nfft,
+          longWindow: longWindow,
+        ).sliceRange(fMin, fMax),
       );
     }
     if (hitSpectra.isEmpty) return null;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'decay_calculator.dart';
+import 'decay_q.dart';
 import 'fft_processor.dart';
 import 'note_map.dart';
 import 'q_factor.dart';
@@ -25,6 +26,7 @@ class _QFactorScreenState extends State<QFactorScreen> {
   int _nq = 15;
   late List<ResonancePeak> _peaks;
   List<DecayResult>? _decays;
+  List<double?>? _qs; // Q de cada pico, medido por su caida
   bool _isLoadingDecay = true;
 
   // Parametros para el calculo de decaimiento: necesitamos cubrir mas
@@ -46,16 +48,31 @@ class _QFactorScreenState extends State<QFactorScreen> {
   }
 
   Future<void> _computeDecay() async {
-    setState(() => _isLoadingDecay = true);
+    // Se borran los valores anteriores: si cambia el numero de picos, ya no
+    // corresponden a las mismas filas.
+    setState(() {
+      _isLoadingDecay = true;
+      _decays = null;
+      _qs = null;
+    });
+    final peaks = _peaks;
     final waterfall = await Future(() => WaterfallProcessor.compute(
           widget.wav,
           nfft: _nfft,
           nshift: _decayNshift,
           tshift: _decayTshift,
         ));
-    final decays = DecayCalculator.compute(waterfall, _peaks);
+    final decays = DecayCalculator.compute(waterfall, peaks);
+    final starts = DecayQ.hitStarts(widget.wav);
+    final qs = [
+      for (final p in peaks) DecayQ.compute(widget.wav, starts, p.frequency),
+    ];
+    // Si mientras tanto se ha salido o ha cambiado el numero de picos, este
+    // resultado ya no sirve.
+    if (!mounted || !identical(peaks, _peaks)) return;
     setState(() {
       _decays = decays;
+      _qs = qs;
       _isLoadingDecay = false;
     });
   }
@@ -182,9 +199,9 @@ class _QFactorScreenState extends State<QFactorScreen> {
                             _Cell(NoteMap.nearestNoteName(_peaks[i].frequency)),
                             _Cell(_peaks[i].amplitude.toStringAsFixed(2)),
                             _Cell(
-                              _peaks[i].qFactor == null
-                                  ? '-'
-                                  : _peaks[i].qFactor!.toStringAsFixed(3),
+                              _qs == null
+                                  ? '...'
+                                  : (_qs![i]?.toStringAsFixed(1) ?? '-'),
                             ),
                             _Cell(
                               _decays == null

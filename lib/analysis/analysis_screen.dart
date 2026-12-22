@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'body_modes.dart';
+import 'decay_q.dart';
 import 'fft_processor.dart';
 import 'more_analysis_screen.dart';
 import 'multi_hit.dart';
@@ -46,6 +47,14 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   // Vista del grafico. No cambia los calculos, solo lo que se ve.
   bool _fullRange = false; // false: 50-500 Hz; true: 0-1190 Hz
   bool _useDb = false;
+
+  // Ventana de analisis: 100 ms (la de siempre) o 400 ms.
+  bool _longWindow = false;
+
+  // Q por caida de cada pico ya calculado (indice -> Q).
+  List<int> _hitStarts = [];
+  final Map<int, double?> _qCache = {};
+
   static const double _axisWidth = 40; // eje vertical
   static const double _axisHeight = 28; // eje horizontal
   static const double _dbFloor = -60;
@@ -82,7 +91,11 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     try {
       final wav = await WavReader.readFile(widget.wavFilePath);
       final note = await RecordingNotes.get(widget.wavFilePath);
-      final singleFull = FftProcessor.computeSpectrum(wav, nfft: _nfft);
+      final singleFull = FftProcessor.computeSpectrum(
+        wav,
+        nfft: _nfft,
+        longWindow: _longWindow,
+      );
 
       // Si la grabacion tiene varios golpes, espectro medio de todos.
       MultiHitResult? multi;
@@ -94,6 +107,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
           nfft: _nfft,
           fMin: 0,
           fMax: wav.sampleRate / 2,
+          longWindow: _longWindow,
         );
         if (multi != null && multi.hitCount >= 2) {
           avgFull = SpectrumResult(
@@ -122,7 +136,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         _fullSpectrum = fullSpectrum;
         // Seleccionado desde el inicio el pico de mayor amplitud.
         _selectedIndex = _strongestPeakIndex(spectrum);
-        _modes = BodyModeDetector.detect(spectrum);
+        _modes = _modesFor(spectrum);
+        _hitStarts = DecayQ.hitStarts(wav);
         _wav = wav;
         _sampleRate = wav.sampleRate;
         _bitsPerSample = wav.bitsPerSample;
@@ -430,12 +445,31 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       _fullSpectrum = full;
       _spectrum = spectrum;
       _selectedIndex = _strongestPeakIndex(spectrum);
-      // Lo que el usuario ha marcado a mano se conserva.
-      _modes = _modesEdited
-          ? _modes.map(
-              (mode, i) => MapEntry(mode, _snapToNearestPeak(spectrum, i)))
-          : BodyModeDetector.detect(spectrum);
+      _modes = _modesFor(spectrum);
     });
+  }
+
+  /// Modos para un espectro nuevo. Lo que el usuario ha marcado a mano se
+  /// conserva, ajustado al pico mas cercano.
+  Map<BodyMode, int> _modesFor(SpectrumResult spectrum) {
+    if (!_modesEdited) return BodyModeDetector.detect(spectrum);
+    return _modes
+        .map((mode, i) => MapEntry(mode, _snapToNearestPeak(spectrum, i)));
+  }
+
+  /// Q del pico [index], por como se apaga. Null si no se puede medir.
+  double? _qAt(int index) {
+    if (!_qCache.containsKey(index)) {
+      _qCache[index] =
+          DecayQ.compute(_wav!, _hitStarts, _spectrum!.frequencies[index]);
+    }
+    return _qCache[index];
+  }
+
+  void _setLongWindow(bool value) {
+    if (value == _longWindow) return;
+    _longWindow = value;
+    _runAnalysis();
   }
 
   int? _strongestPeakIndex(SpectrumResult spectrum) {
@@ -665,7 +699,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     );
   }
 
-  /// Rango visible (50-500 Hz o 0-1190 Hz) y escala en dB.
+  /// Rango visible, escala en dB y duracion de la ventana de analisis.
   Widget _buildViewControls() {
     return Wrap(
       spacing: 8,
@@ -686,6 +720,16 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
           label: const Text('dB'),
           selected: _useDb,
           onSelected: (value) => setState(() => _useDb = value),
+        ),
+        ChoiceChip(
+          label: const Text('100 ms'),
+          selected: !_longWindow,
+          onSelected: (_) => _setLongWindow(false),
+        ),
+        ChoiceChip(
+          label: const Text('400 ms'),
+          selected: _longWindow,
+          onSelected: (_) => _setLongWindow(true),
         ),
       ],
     );
@@ -845,6 +889,12 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                     ? '${NoteMap.nearestNoteName(f)}  '
                         '${cents > 0 ? '+' : ''}$cents ¢'
                     : 'Sin marcar',
+                style: const TextStyle(fontSize: 12),
+              ),
+              Text(
+                index != null
+                    ? 'Q ${_qAt(index)?.toStringAsFixed(1) ?? '—'}'
+                    : '',
                 style: const TextStyle(fontSize: 12),
               ),
             ],

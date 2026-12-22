@@ -55,6 +55,8 @@ class SpectrumResult {
 /// con el mismo factor de escala sqrt(2*pi) usado en el script original
 /// para mantener consistencia con las mediciones previas en MATLAB.
 class FftProcessor {
+  static const double longWindowSeconds = 0.4;
+
   /// Indice de la muestra donde empieza el golpe: busca el pico mas fuerte
   /// de la grabacion, retrocede hasta 20 ms y devuelve la primera muestra
   /// que llega al 10% de ese pico. Asi el toque en "Grabar" o el ruido de
@@ -87,11 +89,15 @@ class FftProcessor {
   /// por defecto, igual que en el script de MATLAB.
   /// thannSeconds: duracion de la ventana de Hann aplicada al inicio
   /// de la grabacion (100 ms por defecto, igual que en MATLAB).
+  /// longWindow: usa 400 ms en vez de [thannSeconds]. Empieza al maximo en
+  /// el golpe y baja suavemente hasta cero; separa mejor los modos que
+  /// estan muy juntos. Las amplitudes no son comparables con las de 100 ms.
   static SpectrumResult computeSpectrum(
     WavData wav, {
     int nfft = 65536,
     double thannSeconds = 0.1,
     double ythreshold = 0.01,
+    bool longWindow = false,
   }) {
     final fs = wav.sampleRate.toDouble();
     final allSamples = wav.samples;
@@ -108,7 +114,11 @@ class FftProcessor {
     final yw = Float64List(n);
     for (int i = 0; i < n; i++) {
       final t = i / fs;
-      if (t < thannSeconds) {
+      if (longWindow) {
+        yw[i] = t < longWindowSeconds
+            ? y[i] * 0.5 * (1 + math.cos(math.pi * t / longWindowSeconds))
+            : 0.0;
+      } else if (t < thannSeconds) {
         final hw = 0.5 * (1 - math.cos(2 * math.pi * t / thannSeconds));
         yw[i] = y[i] * hw;
       } else {
