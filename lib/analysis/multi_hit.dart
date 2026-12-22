@@ -74,6 +74,28 @@ class MultiHitResult {
     return idx;
   }
 
+  /// Limite de busqueda desde [peakIndex] en la direccion [dir] (-1 o 1):
+  /// [maxBins] bins, o el punto mas bajo antes de otro pico del espectro
+  /// medio que tenga al menos el 25% de su altura.
+  int _valleyBefore(int peakIndex, int dir, int maxBins) {
+    final mag = averageMagnitudes;
+    int lowest = peakIndex;
+    for (int n = 1; n <= maxBins; n++) {
+      final i = peakIndex + dir * n;
+      if (i < 1 || i > mag.length - 2) break;
+      if (mag[i] < mag[lowest]) lowest = i;
+      final isPeak = mag[i] > mag[i - 1] && mag[i] >= mag[i + 1];
+      // Un rizado pequeno junto al pico no cuenta: tiene que haber un
+      // valle de verdad entre los dos.
+      if (isPeak &&
+          mag[i] >= 0.25 * mag[peakIndex] &&
+          mag[lowest] < 0.8 * math.min(mag[i], mag[peakIndex])) {
+        return lowest;
+      }
+    }
+    return peakIndex + dir * maxBins;
+  }
+
   /// Frecuencia de cada golpe alrededor del pico elegido [peakIndex]
   /// del espectro medio, con interpolacion parabolica, y su media.
   /// Los golpes que se alejan mas de un 3% de la mediana se descartan.
@@ -83,10 +105,15 @@ class MultiHitResult {
     final halfWidthHz = math.max(3.0, 0.08 * f0);
     final halfBins = math.max(2, (halfWidthHz / frequencyResolution).round());
 
+    // Si hay otro pico importante dentro de esa ventana, se corta en el
+    // valle que los separa: si no, se mediria el pico vecino.
+    final from = _valleyBefore(peakIndex, -1, halfBins);
+    final to = _valleyBefore(peakIndex, 1, halfBins);
+
     final freqs = <double>[];
     for (final mags in hitMagnitudes) {
-      final lo = math.max(1, peakIndex - halfBins);
-      final hi = math.min(mags.length - 2, peakIndex + halfBins);
+      final lo = math.max(1, from);
+      final hi = math.min(mags.length - 2, to);
       int k = lo;
       for (int i = lo; i <= hi; i++) {
         if (mags[i] > mags[k]) k = i;
