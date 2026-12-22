@@ -80,7 +80,9 @@ class MultiHitResult {
   int _valleyBefore(int peakIndex, int dir, int maxBins) {
     final mag = averageMagnitudes;
     int lowest = peakIndex;
-    for (int n = 1; n <= maxBins; n++) {
+    // Se mira hasta el doble de lejos: un pico justo fuera de la ventana
+    // tambien estorba, porque su ladera entra en ella.
+    for (int n = 1; n <= 2 * maxBins; n++) {
       final i = peakIndex + dir * n;
       if (i < 1 || i > mag.length - 2) break;
       if (mag[i] < mag[lowest]) lowest = i;
@@ -89,8 +91,10 @@ class MultiHitResult {
       // valle de verdad entre los dos.
       if (isPeak &&
           mag[i] >= 0.25 * mag[peakIndex] &&
-          mag[lowest] < 0.8 * math.min(mag[i], mag[peakIndex])) {
-        return lowest;
+          mag[lowest] < 0.95 * math.min(mag[i], mag[peakIndex])) {
+        return (lowest - peakIndex).abs() < maxBins
+            ? lowest
+            : peakIndex + dir * maxBins;
       }
     }
     return peakIndex + dir * maxBins;
