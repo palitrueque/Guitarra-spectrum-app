@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'body_modes.dart';
 import 'fft_processor.dart';
 import 'more_analysis_screen.dart';
 import 'multi_hit.dart';
@@ -35,7 +38,21 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   SpectrumResult? _avgFull;
   bool _useAverage = true;
   String? _note;
-  Offset? _touchPosition;
+
+  // Picos marcados como aire, tapa y fondo (indices dentro de _spectrum).
+  Map<BodyMode, int> _modes = {};
+  bool _modesEdited = false; // true si el usuario ha cambiado alguno
+
+  // Vista del grafico. No cambia los calculos, solo lo que se ve.
+  bool _fullRange = false; // false: 50-500 Hz; true: 0-1190 Hz
+  bool _useDb = false;
+  static const double _axisWidth = 40; // eje vertical
+  static const double _axisHeight = 28; // eje horizontal
+  static const double _dbFloor = -60;
+
+  double get _viewMin => _fullRange ? 0 : 50;
+  double get _viewMax => _fullRange ? 1190 : 500;
+
   int? _sampleRate;
   int? _bitsPerSample;
   int? _audioFormat;
@@ -103,8 +120,9 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         _avgFull = avgFull;
         _spectrum = spectrum;
         _fullSpectrum = fullSpectrum;
-        // Recuadro abierto desde el inicio en el pico de mayor amplitud.
+        // Seleccionado desde el inicio el pico de mayor amplitud.
         _selectedIndex = _strongestPeakIndex(spectrum);
+        _modes = BodyModeDetector.detect(spectrum);
         _wav = wav;
         _sampleRate = wav.sampleRate;
         _bitsPerSample = wav.bitsPerSample;
@@ -265,14 +283,18 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       height: 20,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final width = constraints.maxWidth;
-          const fMax = 1190.0;
+          final width = constraints.maxWidth - _axisWidth;
+          final span = _viewMax - _viewMin;
           return Stack(
             children: [
               for (final marker in NoteMap.buildMarkers())
-                if (marker.isOctaveMarker)
+                if (marker.isOctaveMarker &&
+                    marker.frequency >= _viewMin &&
+                    marker.frequency <= _viewMax)
                   Positioned(
-                    left: (marker.frequency / fMax) * width - 12,
+                    left: _axisWidth +
+                        (marker.frequency - _viewMin) / span * width -
+                        8,
                     child: Text(
                       marker.label ?? '',
                       style: TextStyle(
@@ -329,11 +351,17 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
           children: [
             infoCard,
             const SizedBox(height: 16),
+            _buildViewControls(),
+            const SizedBox(height: 8),
             noteLabelsRow,
             const SizedBox(height: 4),
             SizedBox(height: 320, child: chart),
             const SizedBox(height: 8),
             freqCaption,
+            const SizedBox(height: 8),
+            _buildSelectedPeak(spectrum),
+            const SizedBox(height: 8),
+            _buildModeCards(),
             const SizedBox(height: 12),
             moreAnalysisButton,
           ],
@@ -341,18 +369,28 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       );
     }
 
-    return Padding(
+    // En vertical tambien es desplazable: con las tarjetas de aire, tapa y
+    // fondo no cabe todo en los telefonos pequenos.
+    final chartHeight =
+        (MediaQuery.of(context).size.height * 0.4).clamp(260.0, 420.0);
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(16.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           infoCard,
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          _buildViewControls(),
+          const SizedBox(height: 8),
           noteLabelsRow,
           const SizedBox(height: 4),
-          Expanded(child: chart),
-          const SizedBox(height: 8),
+          SizedBox(height: chartHeight, child: chart),
+          const SizedBox(height: 4),
           freqCaption,
+          const SizedBox(height: 8),
+          _buildSelectedPeak(spectrum),
+          const SizedBox(height: 8),
+          _buildModeCards(),
           const SizedBox(height: 12),
           moreAnalysisButton,
         ],
@@ -372,8 +410,14 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     if (s == null || i == null || i < 0 || i >= s.frequencies.length) {
       return null;
     }
-    if (_showingAverage) return _multi!.statsForPeak(i).mean;
-    return s.frequencies[i];
+    return _frequencyAt(i);
+  }
+
+  /// Frecuencia de un pico: media de los golpes si se esta viendo el
+  /// espectro medio; si no, la del propio espectro.
+  double _frequencyAt(int index) {
+    if (_showingAverage) return _multi!.statsForPeak(index).mean;
+    return _spectrum!.frequencies[index];
   }
 
   bool get _showingAverage => _useAverage && _avgFull != null;
@@ -386,7 +430,11 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       _fullSpectrum = full;
       _spectrum = spectrum;
       _selectedIndex = _strongestPeakIndex(spectrum);
-      _touchPosition = null;
+      // Lo que el usuario ha marcado a mano se conserva.
+      _modes = _modesEdited
+          ? _modes.map(
+              (mode, i) => MapEntry(mode, _snapToNearestPeak(spectrum, i)))
+          : BodyModeDetector.detect(spectrum);
     });
   }
 
@@ -422,52 +470,105 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     return idx;
   }
 
+  /// Altura de un punto en el grafico: amplitud tal cual, o en dB
+  /// respecto al pico mas alto [reference].
+  double _yValue(double magnitude, double reference) {
+    if (!_useDb) return magnitude;
+    if (magnitude <= 0 || reference <= 0) return _dbFloor;
+    final db = 20 * math.log(magnitude / reference) / math.ln10;
+    return math.max(_dbFloor, db);
+  }
+
   Widget _buildChart(SpectrumResult spectrum) {
-    final maxMag = spectrum.magnitudes.isEmpty
-        ? 1.0
-        : spectrum.magnitudes.reduce((a, b) => a > b ? a : b);
+    final xMin = _viewMin;
+    final xMax = _viewMax;
+
+    bool isVisible(int i) =>
+        spectrum.frequencies[i] >= xMin && spectrum.frequencies[i] <= xMax;
+
+    // La altura se ajusta al pico mas alto de la zona visible.
+    double maxMag = 0;
+    for (int i = 0; i < spectrum.magnitudes.length; i++) {
+      if (isVisible(i) && spectrum.magnitudes[i] > maxMag) {
+        maxMag = spectrum.magnitudes[i];
+      }
+    }
+    if (maxMag <= 0) maxMag = 1;
+
+    final yMin = _useDb ? _dbFloor : 0.0;
+    final yTop = _useDb ? 0.0 : maxMag;
 
     final selected = _selectedIndex != null &&
             _selectedIndex! >= 0 &&
-            _selectedIndex! < spectrum.frequencies.length
+            _selectedIndex! < spectrum.frequencies.length &&
+            isVisible(_selectedIndex!)
         ? _selectedIndex!
         : null;
 
+    final visibleModes = _modes.entries
+        .where((e) => isVisible(e.value))
+        .toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final w = constraints.maxWidth;
-        final h = constraints.maxHeight;
+        final plotWidth = constraints.maxWidth - _axisWidth;
+        final plotHeight = constraints.maxHeight - _axisHeight;
 
-        // Colocamos el recuadro en el cuadrante OPUESTO a donde esta el
-        // dedo, para que no tape la zona de la curva que estas mirando.
-        final pos = _touchPosition;
-        final touchedRight = pos != null && pos.dx > w / 2;
-        final touchedBottom = pos != null && pos.dy > h / 2;
+        double xPixel(int i) =>
+            (spectrum.frequencies[i] - xMin) / (xMax - xMin) * plotWidth;
+
+        // Hueco arriba para las etiquetas, para que no tapen los picos.
+        final lanes = ModeMarkersPainter.assignLanes(
+          [for (final e in visibleModes) xPixel(e.value)],
+          0,
+          plotWidth,
+        );
+        final laneCount = lanes.isEmpty ? 0 : lanes.reduce(math.max) + 1;
+        final header = laneCount * ModeMarkersPainter.laneHeight + 16;
+        final yMax =
+            yMin + (yTop - yMin) / (1 - math.min(0.6, header / plotHeight));
+
+        double yPixel(int i) =>
+            (1 -
+                (_yValue(spectrum.magnitudes[i], maxMag) - yMin) /
+                    (yMax - yMin)) *
+            plotHeight;
 
         return Stack(
           children: [
             LineChart(
               LineChartData(
-                minX: 0,
-                maxX: 1190,
-                minY: 0,
-                maxY: maxMag * 1.1,
+                minX: xMin,
+                maxX: xMax,
+                minY: yMin,
+                maxY: yMax,
+                clipData: const FlClipData.all(),
                 gridData: const FlGridData(show: true),
                 borderData: FlBorderData(show: true),
                 titlesData: FlTitlesData(
                   bottomTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
-                      interval: 100,
-                      reservedSize: 28,
+                      interval: _fullRange ? 100 : 50,
+                      reservedSize: _axisHeight,
                       getTitlesWidget: (value, meta) => Text(
                         value.toInt().toString(),
                         style: const TextStyle(fontSize: 10),
                       ),
                     ),
                   ),
-                  leftTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: true, reservedSize: 40),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: _axisWidth,
+                      interval: _useDb ? 20 : null,
+                      maxIncluded: false,
+                      // Por encima del pico mas alto solo hay etiquetas.
+                      getTitlesWidget: (value, meta) => value > yTop
+                          ? const SizedBox.shrink()
+                          : defaultGetTitle(value, meta),
+                    ),
                   ),
                   topTitles: const AxisTitles(
                     sideTitles: SideTitles(showTitles: false),
@@ -480,7 +581,10 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                   LineChartBarData(
                     spots: [
                       for (int i = 0; i < spectrum.frequencies.length; i++)
-                        FlSpot(spectrum.frequencies[i], spectrum.magnitudes[i]),
+                        FlSpot(
+                          spectrum.frequencies[i],
+                          _yValue(spectrum.magnitudes[i], maxMag),
+                        ),
                     ],
                     isCurved: false,
                     color: Theme.of(context).colorScheme.primary,
@@ -493,8 +597,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                   enabled: true,
                   handleBuiltInTouches: false,
                   // No usamos el tooltip nativo (desaparece al levantar el
-                  // dedo); guardamos el punto tocado en el estado y lo
-                  // mostramos con nuestro propio recuadro persistente.
+                  // dedo); guardamos el punto tocado en el estado y sus
+                  // datos se muestran debajo del grafico.
                   touchTooltipData: LineTouchTooltipData(
                     getTooltipColor: (_) => Colors.transparent,
                     getTooltipItems: (touchedSpots) => touchedSpots
@@ -526,81 +630,227 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                     }
                     final rawIndex = response.lineBarSpots!.first.spotIndex;
                     final peakIndex = _snapToNearestPeak(spectrum, rawIndex);
-                    final pos = event.localPosition;
-                    if (peakIndex != _selectedIndex || pos != null) {
-                      setState(() {
-                        _selectedIndex = peakIndex;
-                        if (pos != null) _touchPosition = pos;
-                      });
+                    if (peakIndex != _selectedIndex) {
+                      setState(() => _selectedIndex = peakIndex);
                     }
                   },
                 ),
               ),
             ),
-            if (selected != null)
-              Positioned(
-                top: touchedBottom ? 8 : null,
-                bottom: touchedBottom ? null : 8,
-                right: touchedRight ? null : 8,
-                left: touchedRight ? 8 : null,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black87,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Frecuencia: ${spectrum.frequencies[selected].toStringAsFixed(3)} Hz',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
+            Positioned(
+              left: _axisWidth,
+              top: 0,
+              width: plotWidth,
+              height: plotHeight,
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: ModeMarkersPainter(
+                    background: Theme.of(context).colorScheme.surface,
+                    markers: [
+                      for (final e in visibleModes)
+                        ModeMarker(
+                          mode: e.key,
+                          point: Offset(xPixel(e.value), yPixel(e.value)),
+                          frequencyText:
+                              '${_frequencyAt(e.value).toStringAsFixed(1)} Hz',
                         ),
-                      ),
-                      if (_showingAverage)
-                        Builder(builder: (context) {
-                          final st = _multi!.statsForPeak(selected);
-                          return Text(
-                            'Media golpes: ${st.mean.toStringAsFixed(2)} ± '
-                            '${st.stdDev.toStringAsFixed(2)} Hz '
-                            '(${st.usedCount} de ${st.hits.length})',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                          );
-                        }),
-                      Text(
-                        'Amplitud: ${spectrum.magnitudes[selected].toStringAsFixed(3)}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
-                      Text(
-                        'Nota mas cercana: ${NoteMap.nearestNoteName(spectrum.frequencies[selected])}, ${NoteMap.centsText(spectrum.frequencies[selected])}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
                     ],
                   ),
                 ),
               ),
+            ),
           ],
         );
       },
+    );
+  }
+
+  /// Rango visible (50-500 Hz o completo) y escala en dB.
+  Widget _buildViewControls() {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        ChoiceChip(
+          label: const Text('50–500 Hz'),
+          selected: !_fullRange,
+          onSelected: (_) => setState(() => _fullRange = false),
+        ),
+        ChoiceChip(
+          label: const Text('Completo'),
+          selected: _fullRange,
+          onSelected: (_) => setState(() => _fullRange = true),
+        ),
+        FilterChip(
+          label: const Text('dB'),
+          selected: _useDb,
+          onSelected: (value) => setState(() => _useDb = value),
+        ),
+      ],
+    );
+  }
+
+  /// Datos del pico tocado y boton para marcarlo como aire, tapa o fondo.
+  Widget _buildSelectedPeak(SpectrumResult spectrum) {
+    final i = _selectedIndex;
+    if (i == null || i < 0 || i >= spectrum.frequencies.length) {
+      return const SizedBox.shrink();
+    }
+    final f = _frequencyAt(i);
+    final small = Theme.of(context).textTheme.bodySmall;
+    final stats = _showingAverage ? _multi!.statsForPeak(i) : null;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+        child: Row(
+          children: [
+            const Icon(Icons.circle, size: 10, color: Colors.red),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Pico tocado: ${f.toStringAsFixed(2)} Hz',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    '${NoteMap.nearestNoteName(f)}, ${NoteMap.centsText(f)}',
+                    style: small,
+                  ),
+                  if (stats != null)
+                    Text(
+                      '± ${stats.stdDev.toStringAsFixed(2)} Hz '
+                      '(${stats.usedCount} de ${stats.hits.length} golpes)',
+                      style: small,
+                    ),
+                  Text(
+                    'Amplitud: ${spectrum.magnitudes[i].toStringAsFixed(3)}',
+                    style: small,
+                  ),
+                ],
+              ),
+            ),
+            PopupMenuButton<VoidCallback>(
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
+                for (final mode in BodyMode.values)
+                  PopupMenuItem(
+                    value: () => _assignMode(mode, i),
+                    child: Row(
+                      children: [
+                        Icon(Icons.circle, size: 12, color: mode.color),
+                        const SizedBox(width: 8),
+                        Text(mode.label),
+                      ],
+                    ),
+                  ),
+                if (_modes.containsValue(i))
+                  PopupMenuItem(
+                    value: () => _clearModeAt(i),
+                    child: const Text('Quitar marca'),
+                  ),
+              ],
+              child: const Padding(
+                padding: EdgeInsets.all(12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Marcar como'),
+                    Icon(Icons.arrow_drop_down),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _assignMode(BodyMode mode, int index) {
+    setState(() {
+      // Un mismo pico no puede ser dos modos a la vez.
+      _modes = {
+        for (final e in _modes.entries)
+          if (e.value != index && e.key != mode) e.key: e.value,
+        mode: index,
+      };
+      _modesEdited = true;
+    });
+  }
+
+  void _clearModeAt(int index) {
+    setState(() {
+      _modes = {
+        for (final e in _modes.entries)
+          if (e.value != index) e.key: e.value,
+      };
+      _modesEdited = true;
+    });
+  }
+
+  /// Una tarjeta por modo. Al tocarla se selecciona su pico.
+  Widget _buildModeCards() {
+    return Row(
+      children: [
+        for (final mode in BodyMode.values) ...[
+          if (mode != BodyMode.values.first) const SizedBox(width: 8),
+          Expanded(child: _buildModeCard(mode)),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildModeCard(BodyMode mode) {
+    final index = _modes[mode];
+    final f = index != null ? _frequencyAt(index) : null;
+    final cents = f != null ? NoteMap.centsFromNearest(f).round() : 0;
+
+    return Material(
+      color: mode.color.withAlpha(24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: mode.color),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: index == null
+            ? null
+            : () => setState(() => _selectedIndex = index),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                mode.label,
+                style: TextStyle(color: mode.color, fontSize: 12),
+              ),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  f != null ? '${f.toStringAsFixed(1)} Hz' : '—',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              Text(
+                f != null
+                    ? '${NoteMap.nearestNoteName(f)}  '
+                        '${cents > 0 ? '+' : ''}$cents ¢'
+                    : 'Sin marcar',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
