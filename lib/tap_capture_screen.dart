@@ -203,7 +203,12 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
               'más fuerte o a acercar el teléfono.';
         });
       } else {
-        final idx = result.strongestPeakIndex;
+        // Monopolo: se propone el pico mas alto de la zona de la tapa (con
+        // masa añadida baja bastante). Se puede tocar otro en el grafico.
+        final idx = (widget.mode == PlateMode.monopole
+                ? result.strongestPeakIn(90, 260)
+                : null) ??
+            result.strongestPeakIndex;
         setState(() {
           _result = result;
           _peakIndex = idx;

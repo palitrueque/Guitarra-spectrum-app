@@ -345,6 +345,9 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                 wav: _wav!,
                 recordingPath: widget.wavFilePath,
                 selectedFrequency: _selectedFrequency(),
+                topFrequency: _modes[BodyMode.top] != null
+                    ? _frequencyAt(_modes[BodyMode.top]!)
+                    : null,
               ),
             ),
           );

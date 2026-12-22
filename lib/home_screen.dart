@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'brace_icon.dart';
 import 'library_screen.dart';
 import 'wood_model.dart';
 import 'woods_list_screen.dart';
@@ -45,7 +46,7 @@ class HomeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 _HomeButton(
-                  icon: Icons.straighten,
+                  iconBuilder: (color) => BraceIcon(size: 40, color: color),
                   title: 'Analizar tablilla para varetaje',
                   subtitle: 'Rigidez, velocidad del sonido y EI',
                   onTap: () => Navigator.of(context).push(
@@ -65,13 +66,15 @@ class HomeScreen extends StatelessWidget {
 }
 
 class _HomeButton extends StatelessWidget {
-  final IconData icon;
+  final IconData? icon;
+  final Widget Function(Color color)? iconBuilder; // para iconos propios
   final String title;
   final String subtitle;
   final VoidCallback onTap;
 
   const _HomeButton({
-    required this.icon,
+    this.icon,
+    this.iconBuilder,
     required this.title,
     required this.subtitle,
     required this.onTap,
@@ -88,7 +91,8 @@ class _HomeButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
           child: Row(
             children: [
-              Icon(icon, size: 40, color: scheme.primary),
+              iconBuilder?.call(scheme.primary) ??
+                  Icon(icon, size: 40, color: scheme.primary),
               const SizedBox(width: 20),
               Expanded(
                 child: Column(

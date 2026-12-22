@@ -56,6 +56,19 @@ class MultiHitResult {
     return best;
   }
 
+  /// Igual que [strongestPeakIndex], pero solo entre [fMin] y [fMax].
+  /// Null si no hay ningun pico en esa zona.
+  int? strongestPeakIn(double fMin, double fMax) {
+    final mag = averageMagnitudes;
+    int? best;
+    for (int i = 1; i < mag.length - 1; i++) {
+      if (frequencies[i] < fMin || frequencies[i] > fMax) continue;
+      final isPeak = mag[i] > mag[i - 1] && mag[i] >= mag[i + 1];
+      if (isPeak && (best == null || mag[i] > mag[best])) best = i;
+    }
+    return best;
+  }
+
   /// Sube desde [fromIndex] hasta el maximo local mas cercano del
   /// espectro medio (igual que al tocar la grafica del espectro).
   int snapToPeak(int fromIndex) {

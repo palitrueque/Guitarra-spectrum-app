@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'brace_icon.dart';
 import 'wood_model.dart';
 import 'wood_screen.dart';
 import 'wood_storage.dart';
@@ -304,8 +305,10 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(_isBrace ? Icons.straighten : Icons.crop_portrait,
-                  size: 72, color: Colors.grey.shade400),
+              _isBrace
+                  ? BraceIcon(size: 72, color: Colors.grey.shade400)
+                  : Icon(Icons.crop_portrait,
+                      size: 72, color: Colors.grey.shade400),
               const SizedBox(height: 16),
               Text(
                 _isBrace
@@ -337,7 +340,9 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
         itemBuilder: (context, index) {
           final wood = _woods[index];
           return ListTile(
-            leading: Icon(_isBrace ? Icons.straighten : Icons.crop_portrait),
+            leading: _isBrace
+                ? const BraceIcon()
+                : const Icon(Icons.crop_portrait),
             title: Text(wood.name),
             subtitle: Text(_subtitle(wood)),
             onTap: () async {

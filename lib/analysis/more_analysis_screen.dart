@@ -19,6 +19,7 @@ class MoreAnalysisScreen extends StatelessWidget {
   final WavData wav;
   final String? recordingPath; // grabacion analizada (para el monopolo)
   final double? selectedFrequency; // pico seleccionado en el espectro
+  final double? topFrequency; // pico marcado como tapa
 
   const MoreAnalysisScreen({
     super.key,
@@ -26,10 +27,12 @@ class MoreAnalysisScreen extends StatelessWidget {
     required this.wav,
     this.recordingPath,
     this.selectedFrequency,
+    this.topFrequency,
   });
 
   /// Movilidad de monopolo unida a la grabacion: si ya tiene medida la
-  /// abre; si no, ofrece crearla con la frecuencia del pico seleccionado.
+  /// abre; si no, ofrece crearla con la frecuencia de la tapa o, si no hay
+  /// ninguna marcada, con la del pico seleccionado.
   Future<void> _openMonopole(BuildContext context) async {
     final path = recordingPath;
     if (path == null) {
@@ -48,7 +51,7 @@ class MoreAnalysisScreen extends StatelessWidget {
       return;
     }
 
-    final f = selectedFrequency;
+    final f = topFrequency ?? selectedFrequency;
     if (f == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -71,7 +74,9 @@ class MoreAnalysisScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Text(
-                  'Usar esta grabación: $fText Hz',
+                  topFrequency != null
+                      ? 'Usar la tapa de esta grabación: $fText Hz'
+                      : 'Usar el pico tocado: $fText Hz',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
@@ -79,7 +84,8 @@ class MoreAnalysisScreen extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                 child: Text(
                   'Para el monopolo, la grabación debe hacerse con la boca '
-                  'tapada y las cuerdas apagadas.',
+                  'tapada y las cuerdas apagadas. Si el pico no es el correcto, '
+                  'vuelve al espectro y márcalo como tapa.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
