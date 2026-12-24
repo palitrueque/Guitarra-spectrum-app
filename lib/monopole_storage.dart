@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'monopole_model.dart';
 import 'recording_notes.dart';
+import 'safe_file.dart';
 import 'wood_storage.dart';
 
 /// Guarda las fichas de movilidad de monopolo en `monopoles.json`.
@@ -16,18 +17,18 @@ class MonopoleStorage {
   static Future<List<MonopoleModel>> load() async {
     try {
       final file = await _file();
-      if (!await file.exists()) return [];
-      final content = await file.readAsString();
-      if (content.trim().isEmpty) return [];
+      final content = await SafeFile.read(file);
+      if (content == null) return [];
       return MonopoleModel.listFromJson(content);
     } catch (_) {
+      await SafeFile.keepDamaged(await _file());
       return [];
     }
   }
 
   static Future<void> save(List<MonopoleModel> items) async {
     final file = await _file();
-    await file.writeAsString(MonopoleModel.listToJson(items));
+    await SafeFile.write(file, MonopoleModel.listToJson(items));
   }
 
   static Future<void> add(MonopoleModel item) async {

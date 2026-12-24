@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import 'safe_file.dart';
+
 /// Notas de texto de las grabaciones, guardadas aparte en
 /// `recording_notes.json` (nombre del .wav -> nota). Los .wav no se tocan.
 class RecordingNotes {
@@ -20,9 +22,8 @@ class RecordingNotes {
   static Future<Map<String, String>> loadAll() async {
     try {
       final file = await _file();
-      if (!await file.exists()) return {};
-      final content = await file.readAsString();
-      if (content.trim().isEmpty) return {};
+      final content = await SafeFile.read(file);
+      if (content == null) return {};
       final map = jsonDecode(content) as Map<String, dynamic>;
       // Las versiones anteriores guardaban la ruta completa: esas notas se
       // conservan, pasadas a su nombre de archivo.
@@ -36,13 +37,14 @@ class RecordingNotes {
       }
       return notes;
     } catch (_) {
+      await SafeFile.keepDamaged(await _file());
       return {};
     }
   }
 
   static Future<void> _saveAll(Map<String, String> notes) async {
     final file = await _file();
-    await file.writeAsString(jsonEncode(notes));
+    await SafeFile.write(file, jsonEncode(notes));
   }
 
   static Future<String?> get(String recordingPath) async {

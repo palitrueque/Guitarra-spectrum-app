@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 import 'instrument_model.dart';
+import 'safe_file.dart';
 
 class InstrumentStorage {
   static Future<File> _file() async {
@@ -13,18 +14,18 @@ class InstrumentStorage {
   static Future<List<InstrumentModel>> load() async {
     try {
       final file = await _file();
-      if (!await file.exists()) return [];
-      final content = await file.readAsString();
-      if (content.trim().isEmpty) return [];
+      final content = await SafeFile.read(file);
+      if (content == null) return [];
       return InstrumentModel.listFromJson(content);
     } catch (_) {
+      await SafeFile.keepDamaged(await _file());
       return [];
     }
   }
 
   static Future<void> save(List<InstrumentModel> instruments) async {
     final file = await _file();
-    await file.writeAsString(InstrumentModel.listToJson(instruments));
+    await SafeFile.write(file, InstrumentModel.listToJson(instruments));
   }
 
   static Future<void> add(InstrumentModel instrument) async {

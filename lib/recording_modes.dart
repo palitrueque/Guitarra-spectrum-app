@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 import 'analysis/body_modes.dart';
+import 'safe_file.dart';
 
 /// Marcas de aire, tapa y fondo corregidas a mano, guardadas aparte en
 /// `recording_modes.json` (nombre del .wav -> frecuencia de cada modo, en
@@ -22,18 +23,18 @@ class RecordingModes {
   static Future<Map<String, dynamic>> _loadAll() async {
     try {
       final file = await _file();
-      if (!await file.exists()) return {};
-      final content = await file.readAsString();
-      if (content.trim().isEmpty) return {};
+      final content = await SafeFile.read(file);
+      if (content == null) return {};
       return jsonDecode(content) as Map<String, dynamic>;
     } catch (_) {
+      await SafeFile.keepDamaged(await _file());
       return {};
     }
   }
 
   static Future<void> _saveAll(Map<String, dynamic> all) async {
     final file = await _file();
-    await file.writeAsString(jsonEncode(all));
+    await SafeFile.write(file, jsonEncode(all));
   }
 
   /// Null si no se ha corregido nada en esa grabacion.
