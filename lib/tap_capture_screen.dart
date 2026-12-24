@@ -12,7 +12,6 @@ import 'package:record/record.dart';
 import 'analysis/multi_hit.dart';
 import 'analysis/pinch_zoom.dart';
 import 'analysis/wav_reader.dart';
-import 'tap_record_info.dart';
 import 'wood_model.dart';
 import 'wood_storage.dart';
 
@@ -83,7 +82,6 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
   // Grabacion que se esta viendo: una nueva (temporal) o la guardada.
   String? _tempPath;
   DateTime? _recordedAt;
-  final TextEditingController _noteCtrl = TextEditingController();
   bool _usingSaved = false;
   bool _isClosing = false;
 
@@ -129,7 +127,6 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
       final b = saved.rangeMax.clamp(a, _maxFrequency).toDouble();
       _range = RangeValues(a, b);
       _recordedAt = saved.date;
-      _noteCtrl.text = saved.note;
       _openSaved(saved);
     }
     _syncRangeFields();
@@ -190,7 +187,6 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
                 rangeMin: _range.start,
                 rangeMax: _range.end,
                 recordedAt: _recordedAt,
-                note: _noteCtrl.text.trim(),
               ),
       ),
     );
@@ -200,7 +196,6 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
   void dispose() {
     _rangeMinCtrl.dispose();
     _rangeMaxCtrl.dispose();
-    _noteCtrl.dispose();
     _timer?.cancel();
     _autoStopTimer?.cancel();
     _ampSub?.cancel();
@@ -247,9 +242,7 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
     await _deleteTemp(); // la prueba anterior, si la habia
     _tempPath = path;
     _usingSaved = false;
-    // Grabacion nueva: fecha nueva y nota en blanco.
     _recordedAt = DateTime.now();
-    _noteCtrl.clear();
 
     _elapsed = Duration.zero;
     _liveHits = 0;
@@ -568,27 +561,6 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
     );
   }
 
-  /// Nota de esta grabacion: para que se hizo, en que estado estaba...
-  Widget _buildNote() {
-    final date = _recordedAt;
-    return TextField(
-      controller: _noteCtrl,
-      minLines: 1,
-      maxLines: 4,
-      textCapitalization: TextCapitalization.sentences,
-      decoration: InputDecoration(
-        labelText: 'Nota de la grabación',
-        hintText: 'Ej: recién cepillada, 55 % de humedad',
-        helperText: date == null
-            ? 'Se guarda con la grabación.'
-            : 'Grabado el ${TapRecordInfo.formatDate(date)}. La nota se '
-                'guarda con la grabación.',
-        helperMaxLines: 2,
-        border: const OutlineInputBorder(),
-      ),
-    );
-  }
-
   Widget _rangeField(TextEditingController c, String label) {
     return TextField(
       controller: c,
@@ -690,10 +662,6 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
               if (_stats != null) _buildStats(_stats!),
               const SizedBox(height: 12),
               _buildRangeControls(),
-              if (widget.keepRecording) ...[
-                const SizedBox(height: 12),
-                _buildNote(),
-              ],
             ],
             const SizedBox(height: 32),
           ],

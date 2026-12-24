@@ -31,6 +31,7 @@ class MonopoleModel {
 
   final String id;
   String name;
+  String note;
   String? recordingPath; // grabacion a la que pertenece esta medida
   GuitarType guitarType;
   MonopoleMethod method;
@@ -51,6 +52,7 @@ class MonopoleModel {
   MonopoleModel({
     required this.id,
     required this.name,
+    this.note = '',
     this.recordingPath,
     this.guitarType = GuitarType.classical,
     this.method = MonopoleMethod.massLoading,
@@ -101,6 +103,7 @@ class MonopoleModel {
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
+        'note': note,
         'recordingPath': recordingPath,
         'guitarType': guitarType.name,
         'method': method.name,
@@ -116,9 +119,12 @@ class MonopoleModel {
 
   static double? _d(dynamic v) => (v as num?)?.toDouble();
 
-  factory MonopoleModel.fromJson(Map<String, dynamic> json) => MonopoleModel(
+  factory MonopoleModel.fromJson(Map<String, dynamic> json) {
+    final taps = TapRecord.mapFromJson(json['taps']);
+    return MonopoleModel(
         id: json['id'] as String,
         name: json['name'] as String? ?? '',
+        note: TapRecord.notesOf(json['note'], taps),
         recordingPath: json['recordingPath'] as String?,
         guitarType: GuitarType.values.firstWhere(
           (t) => t.name == json['guitarType'],
@@ -133,8 +139,9 @@ class MonopoleModel {
         fu: _d(json['fu']),
         testMassKg: _d(json['testMassKg']),
         deflectionMm: _d(json['deflectionMm']),
-        taps: TapRecord.mapFromJson(json['taps']),
+        taps: taps,
       );
+  }
 
   static List<MonopoleModel> listFromJson(String jsonStr) {
     final list = jsonDecode(jsonStr) as List<dynamic>;

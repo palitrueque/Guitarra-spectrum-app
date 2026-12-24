@@ -17,7 +17,7 @@ class TapRecord {
   final double rangeMin;
   final double rangeMax;
   final DateTime? recordedAt;
-  final String note;
+  final String note; // ya no se usa: ver [notesOf]
 
   const TapRecord({
     required this.fileName,
@@ -43,8 +43,17 @@ class TapRecord {
         'rangeMin': rangeMin,
         'rangeMax': rangeMax,
         if (recordedAt != null) 'date': recordedAt!.toIso8601String(),
-        if (note.isNotEmpty) 'note': note,
       };
+
+  /// Nota de una ficha. Al principio cada grabacion de golpes tenia la suya:
+  /// si la ficha es de entonces, se juntan todas.
+  static String notesOf(dynamic sheetNote, Map<String, TapRecord> taps) {
+    if (sheetNote is String) return sheetNote;
+    return [
+      for (final e in taps.entries)
+        if (e.value.note.isNotEmpty) '${e.key}: ${e.value.note}',
+    ].join('\n');
+  }
 
   static Map<String, TapRecord> mapFromJson(dynamic json) {
     final result = <String, TapRecord>{};
@@ -84,6 +93,7 @@ class WoodModel {
   final WoodKind kind;
   String name;
   String species;
+  String note;
 
   // Guitarra objetivo
   double? targetFreq;
@@ -109,6 +119,7 @@ class WoodModel {
     required this.name,
     this.kind = WoodKind.plate,
     this.species = '',
+    this.note = '',
     this.targetFreq,
     this.boxLength,
     this.lowerBout,
@@ -140,6 +151,7 @@ class WoodModel {
         'name': name,
         'kind': kind.name,
         'species': species,
+        'note': note,
         'targetFreq': targetFreq,
         'boxLength': boxLength,
         'lowerBout': lowerBout,
@@ -156,11 +168,14 @@ class WoodModel {
 
   static double? _d(dynamic v) => (v as num?)?.toDouble();
 
-  factory WoodModel.fromJson(Map<String, dynamic> json) => WoodModel(
+  factory WoodModel.fromJson(Map<String, dynamic> json) {
+    final taps = TapRecord.mapFromJson(json['taps']);
+    return WoodModel(
         id: json['id'] as String,
         name: json['name'] as String? ?? '',
         kind: json['kind'] == 'brace' ? WoodKind.brace : WoodKind.plate,
         species: json['species'] as String? ?? '',
+        note: TapRecord.notesOf(json['note'], taps),
         targetFreq: _d(json['targetFreq']),
         boxLength: _d(json['boxLength']),
         lowerBout: _d(json['lowerBout']),
@@ -171,8 +186,9 @@ class WoodModel {
         fL: _d(json['fL']),
         fC: _d(json['fC']),
         fT: _d(json['fT']),
-        taps: TapRecord.mapFromJson(json['taps']),
+        taps: taps,
       );
+  }
 
   static List<WoodModel> listFromJson(String jsonStr) {
     final list = jsonDecode(jsonStr) as List<dynamic>;

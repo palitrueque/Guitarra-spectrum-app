@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'analysis/plate_calculator.dart';
+import 'sheet_note.dart';
 import 'tap_capture_screen.dart';
 import 'tap_record_info.dart';
 import 'wood_model.dart';
@@ -210,7 +211,7 @@ class _WoodScreenState extends State<WoodScreen> {
             Text(
               'Pulsa "Medir" para grabar cada golpe (media de varios). '
               'Con "Ver y ajustar" vuelves a abrir la grabación para cambiar '
-              'el rango, la frecuencia o la nota.',
+              'el rango o la frecuencia.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 16),
@@ -380,6 +381,16 @@ class _WoodScreenState extends State<WoodScreen> {
     _onChanged();
   }
 
+  Widget _buildNote() {
+    return SheetNote(
+      note: _wood.note,
+      onChanged: (note) => setState(() {
+        _wood.note = note;
+        _isDirty = true;
+      }),
+    );
+  }
+
   Widget _buildResults() {
     final PlateResult? r = _wood.result;
     final scheme = Theme.of(context).colorScheme;
@@ -388,13 +399,20 @@ class _WoodScreenState extends State<WoodScreen> {
       return Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Text(
-            _isBrace
-                ? 'Rellena las medidas del listón, el peso y el golpe fL '
-                    'para ver los resultados.'
-                : 'Rellena las medidas del panel, el peso y los tres golpes '
-                    'para ver los resultados.',
-            style: Theme.of(context).textTheme.bodyMedium,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildNote(),
+              const SizedBox(height: 8),
+              Text(
+                _isBrace
+                    ? 'Rellena las medidas del listón, el peso y el golpe fL '
+                        'para ver los resultados.'
+                    : 'Rellena las medidas del panel, el peso y los tres golpes '
+                        'para ver los resultados.',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ],
           ),
         ),
       );
@@ -412,6 +430,8 @@ class _WoodScreenState extends State<WoodScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _buildNote(),
+            const Divider(height: 20),
             if (!_isBrace) ...[
               Text('Grosor recomendado',
                   style: Theme.of(context).textTheme.labelLarge),

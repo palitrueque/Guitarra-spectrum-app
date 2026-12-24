@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 import 'monopole_model.dart';
 import 'monopole_screen.dart';
 import 'monopole_storage.dart';
+import 'sheet_note.dart';
 
 /// Lista de fichas de movilidad de monopolo (una por guitarra o por fase
 /// de construccion).
@@ -42,7 +43,6 @@ class _MonopoleListScreenState extends State<MonopoleListScreen> {
   Future<String?> _askForName({
     required String title,
     String initialValue = '',
-    String? hint,
   }) {
     final controller = TextEditingController(text: initialValue);
     return showDialog<String>(
@@ -52,7 +52,7 @@ class _MonopoleListScreenState extends State<MonopoleListScreen> {
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: InputDecoration(labelText: 'Nombre', hintText: hint),
+          decoration: const InputDecoration(labelText: 'Nombre'),
         ),
         actions: [
           TextButton(
@@ -69,18 +69,34 @@ class _MonopoleListScreenState extends State<MonopoleListScreen> {
   }
 
   Future<void> _createNew() async {
-    final name = await _askForName(
+    final created = await askNameAndNote(
+      context,
       title: 'Nueva medida de monopolo',
-      hint: 'Ej: Maestro 2026 – caja cerrada',
+      nameHint: 'Ej: Maestro 2026 – caja cerrada',
     );
-    if (name == null || name.trim().isEmpty) return;
-    final item =
-        MonopoleModel(id: MonopoleStorage.generateId(), name: name.trim());
+    if (created == null || created.name.isEmpty) return;
+    final item = MonopoleModel(
+      id: MonopoleStorage.generateId(),
+      name: created.name,
+      note: created.note,
+    );
     await MonopoleStorage.add(item);
     if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => MonopoleScreen(item: item)),
     );
+    _load();
+  }
+
+  Future<void> _editNote(MonopoleModel item) async {
+    final note = await askNote(
+      context,
+      title: 'Nota: ${item.name}',
+      note: item.note,
+    );
+    if (note == null) return;
+    item.note = note;
+    await MonopoleStorage.update(item);
     _load();
   }
 
@@ -99,7 +115,10 @@ class _MonopoleListScreenState extends State<MonopoleListScreen> {
 
   String _summary(MonopoleModel item) {
     final r = item.result;
-    final lines = <String>['Movilidad de monopolo: ${item.name}'];
+    final lines = <String>[
+      'Movilidad de monopolo: ${item.name}',
+      if (item.note.isNotEmpty) 'Nota: ${item.note}',
+    ];
     lines.add(item.method == MonopoleMethod.massLoading
         ? 'Metodo dinamico: f0 ${item.f0 ?? '-'} Hz, f1 ${item.f1 ?? '-'} Hz, '
             'masa ${item.addedMassG ?? '-'} g'
@@ -278,7 +297,11 @@ class _MonopoleListScreenState extends State<MonopoleListScreen> {
           return ListTile(
             leading: const Icon(Icons.speaker_outlined),
             title: Text(item.name),
-            subtitle: Text(_subtitle(item)),
+            subtitle: Text(
+              item.note.isEmpty
+                  ? _subtitle(item)
+                  : '${_subtitle(item)}\n${item.note.split('\n').first}',
+            ),
             onTap: () async {
               await Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => MonopoleScreen(item: item)),
@@ -289,11 +312,13 @@ class _MonopoleListScreenState extends State<MonopoleListScreen> {
               onSelected: (value) {
                 if (value == 'share') _share(item);
                 if (value == 'rename') _rename(item);
+                if (value == 'note') _editNote(item);
                 if (value == 'delete') _delete(item);
               },
               itemBuilder: (context) => const [
                 PopupMenuItem(value: 'share', child: Text('Compartir')),
                 PopupMenuItem(value: 'rename', child: Text('Renombrar')),
+                PopupMenuItem(value: 'note', child: Text('Editar nota')),
                 PopupMenuItem(value: 'delete', child: Text('Borrar')),
               ],
             ),

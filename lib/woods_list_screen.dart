@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'brace_icon.dart';
+import 'sheet_note.dart';
 import 'wood_model.dart';
 import 'wood_screen.dart';
 import 'wood_storage.dart';
@@ -48,7 +49,6 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
   Future<String?> _askForName({
     required String title,
     String initialValue = '',
-    String? hint,
   }) {
     final controller = TextEditingController(text: initialValue);
     return showDialog<String>(
@@ -58,7 +58,7 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: InputDecoration(labelText: 'Nombre', hintText: hint),
+          decoration: const InputDecoration(labelText: 'Nombre'),
         ),
         actions: [
           TextButton(
@@ -75,15 +75,17 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
   }
 
   Future<void> _createNew() async {
-    final name = await _askForName(
+    final created = await askNameAndNote(
+      context,
       title: _isBrace ? 'Nueva tablilla' : 'Nueva tabla',
-      hint: _isBrace ? 'Ej: Tablilla abeto 3' : 'Ej: Tapa abeto 12',
+      nameHint: _isBrace ? 'Ej: Tablilla abeto 3' : 'Ej: Tapa abeto 12',
     );
-    if (name == null || name.trim().isEmpty) return;
+    if (created == null || created.name.isEmpty) return;
 
     final wood = WoodModel(
       id: WoodStorage.generateId(),
-      name: name.trim(),
+      name: created.name,
+      note: created.note,
       kind: widget.kind,
     );
     await WoodStorage.add(wood);
@@ -92,6 +94,18 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => WoodScreen(wood: wood)),
     );
+    _load();
+  }
+
+  Future<void> _editNote(WoodModel wood) async {
+    final note = await askNote(
+      context,
+      title: 'Nota: ${wood.name}',
+      note: wood.note,
+    );
+    if (note == null) return;
+    wood.note = note;
+    await WoodStorage.update(wood);
     _load();
   }
 
@@ -133,6 +147,7 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
     final lines = <String>[
       '${_isBrace ? 'Tablilla' : 'Tabla'}: ${wood.name}',
       if (wood.species.isNotEmpty) 'Especie: ${wood.species}',
+      if (wood.note.isNotEmpty) 'Nota: ${wood.note}',
     ];
     if (r != null) {
       lines.add('Densidad: ${r.density.toStringAsFixed(1)} kg/m³');
@@ -347,7 +362,11 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
                 ? const BraceIcon()
                 : const Icon(Icons.crop_portrait),
             title: Text(wood.name),
-            subtitle: Text(_subtitle(wood)),
+            subtitle: Text(
+              wood.note.isEmpty
+                  ? _subtitle(wood)
+                  : '${_subtitle(wood)}\n${wood.note.split('\n').first}',
+            ),
             onTap: () async {
               await Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => WoodScreen(wood: wood)),
@@ -358,11 +377,13 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
               onSelected: (value) {
                 if (value == 'share') _share(wood);
                 if (value == 'rename') _rename(wood);
+                if (value == 'note') _editNote(wood);
                 if (value == 'delete') _delete(wood);
               },
               itemBuilder: (context) => const [
                 PopupMenuItem(value: 'share', child: Text('Compartir')),
                 PopupMenuItem(value: 'rename', child: Text('Renombrar')),
+                PopupMenuItem(value: 'note', child: Text('Editar nota')),
                 PopupMenuItem(value: 'delete', child: Text('Borrar')),
               ],
             ),

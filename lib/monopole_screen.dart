@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'monopole_model.dart';
 import 'monopole_storage.dart';
+import 'sheet_note.dart';
 import 'tap_capture_screen.dart';
 import 'tap_record_info.dart';
 import 'wood_storage.dart';
@@ -328,6 +329,16 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
     );
   }
 
+  Widget _buildNote() {
+    return SheetNote(
+      note: _item.note,
+      onChanged: (note) => setState(() {
+        _item.note = note;
+        _isDirty = true;
+      }),
+    );
+  }
+
   Widget _buildResults() {
     final r = _item.result;
     if (r == null) {
@@ -338,12 +349,19 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
       return Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Text(
-            bad
-                ? 'f1 tiene que ser más baja que f0: la masa añadida baja la '
-                    'frecuencia. Revisa las medidas.'
-                : 'Rellena los datos del método para ver los resultados.',
-            style: TextStyle(color: bad ? Colors.red : null),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildNote(),
+              const SizedBox(height: 8),
+              Text(
+                bad
+                    ? 'f1 tiene que ser más baja que f0: la masa añadida baja la '
+                        'frecuencia. Revisa las medidas.'
+                    : 'Rellena los datos del método para ver los resultados.',
+                style: TextStyle(color: bad ? Colors.red : null),
+              ),
+            ],
           ),
         ),
       );
@@ -361,6 +379,8 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _buildNote(),
+            const Divider(height: 20),
             Text('Puntuación de movilidad',
                 style: Theme.of(context).textTheme.labelLarge),
             const SizedBox(height: 4),
