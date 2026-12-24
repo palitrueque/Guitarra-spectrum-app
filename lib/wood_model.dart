@@ -8,6 +8,47 @@ import 'analysis/plate_calculator.dart';
 /// varetas (solo golpe longitudinal).
 enum WoodKind { plate, brace }
 
+/// Grabacion guardada de los golpes de un modo, con el rango y el pico
+/// elegidos, para poder volver a abrirla. El archivo esta en la carpeta
+/// de [WoodStorage.tapFile].
+class TapRecord {
+  final String fileName;
+  final double peak; // Hz
+  final double rangeMin;
+  final double rangeMax;
+
+  const TapRecord({
+    required this.fileName,
+    required this.peak,
+    required this.rangeMin,
+    required this.rangeMax,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'file': fileName,
+        'peak': peak,
+        'rangeMin': rangeMin,
+        'rangeMax': rangeMax,
+      };
+
+  static TapRecord? fromJson(dynamic json) {
+    if (json is! Map) return null;
+    final file = json['file'];
+    final peak = json['peak'];
+    final min = json['rangeMin'];
+    final max = json['rangeMax'];
+    if (file is! String || peak is! num || min is! num || max is! num) {
+      return null;
+    }
+    return TapRecord(
+      fileName: file,
+      peak: peak.toDouble(),
+      rangeMin: min.toDouble(),
+      rangeMax: max.toDouble(),
+    );
+  }
+}
+
 class WoodModel {
   final String id;
   final WoodKind kind;
@@ -30,6 +71,9 @@ class WoodModel {
   double? fC;
   double? fT;
 
+  // Grabaciones de los golpes: 'fL', 'fC', 'fT'
+  final Map<String, TapRecord> taps;
+
   WoodModel({
     required this.id,
     required this.name,
@@ -45,7 +89,8 @@ class WoodModel {
     this.fL,
     this.fC,
     this.fT,
-  });
+    Map<String, TapRecord>? taps,
+  }) : taps = taps ?? {};
 
   PlateResult? get result => PlateCalculator.compute(
         panelLengthMm: panelLength,
@@ -75,6 +120,8 @@ class WoodModel {
         'fL': fL,
         'fC': fC,
         'fT': fT,
+        if (taps.isNotEmpty)
+          'taps': {for (final e in taps.entries) e.key: e.value.toJson()},
       };
 
   static double? _d(dynamic v) => (v as num?)?.toDouble();
@@ -94,7 +141,19 @@ class WoodModel {
         fL: _d(json['fL']),
         fC: _d(json['fC']),
         fT: _d(json['fT']),
+        taps: _taps(json['taps']),
       );
+
+  static Map<String, TapRecord> _taps(dynamic json) {
+    final result = <String, TapRecord>{};
+    if (json is Map) {
+      for (final e in json.entries) {
+        final record = TapRecord.fromJson(e.value);
+        if (record != null) result[e.key.toString()] = record;
+      }
+    }
+    return result;
+  }
 
   static List<WoodModel> listFromJson(String jsonStr) {
     final list = jsonDecode(jsonStr) as List<dynamic>;

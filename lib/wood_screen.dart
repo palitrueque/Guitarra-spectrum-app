@@ -21,6 +21,10 @@ class _WoodScreenState extends State<WoodScreen> {
   bool _isDirty = false;
   late String _savedName; // nombre con el que esta guardada la ficha
 
+  // Grabaciones que pueden sobrar (nuevas o sustituidas): al guardar o al
+  // salir se borran las que no use ninguna ficha.
+  final Set<String> _tapsToCheck = {};
+
   late final TextEditingController _nameCtrl;
   late final TextEditingController _speciesCtrl;
   late final TextEditingController _targetFreqCtrl;
@@ -65,6 +69,7 @@ class _WoodScreenState extends State<WoodScreen> {
 
   @override
   void dispose() {
+    WoodStorage.deleteUnusedTaps(_tapsToCheck.toList());
     for (final c in [
       _nameCtrl,
       _speciesCtrl,
@@ -202,7 +207,8 @@ class _WoodScreenState extends State<WoodScreen> {
             ],
             const SizedBox(height: 8),
             Text(
-              'Pulsa el micrófono para medir cada golpe (media de varios).',
+              'Pulsa el micrófono para medir cada golpe (media de varios). '
+              'Con el icono de la derecha vuelves a abrir la grabación.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 16),
@@ -274,8 +280,10 @@ class _WoodScreenState extends State<WoodScreen> {
 
   /// Campo de frecuencia de golpe con boton de microfono, que abre la
   /// pantalla de captura de varios golpes y escribe aqui la media.
+  /// Si hay una grabacion guardada, otro boton permite volver a abrirla.
   Widget _tapField(
       TextEditingController c, String label, PlateMode mode) {
+    final hasRecording = _wood.taps.containsKey(_tapKey(mode));
     return TextField(
       controller: c,
       onChanged: (_) => _onChanged(),
@@ -290,12 +298,50 @@ class _WoodScreenState extends State<WoodScreen> {
           tooltip: 'Medir con varios golpes',
           onPressed: () => _measure(c, mode),
         ),
+        suffixIcon: hasRecording
+            ? IconButton(
+                icon: const Icon(Icons.graphic_eq),
+                tooltip: 'Abrir la grabación guardada',
+                onPressed: () => _measure(c, mode, openSaved: true),
+              )
+            : null,
       ),
     );
   }
 
-  Future<void> _measure(TextEditingController c, PlateMode mode) async {
-    final value = await Navigator.of(context).push<double>(
+  static String _tapKey(PlateMode mode) {
+    switch (mode) {
+      case PlateMode.longitudinal:
+        return 'fL';
+      case PlateMode.cross:
+        return 'fC';
+      case PlateMode.twist:
+        return 'fT';
+      case PlateMode.monopole:
+        return 'monopole';
+    }
+  }
+
+  Future<void> _measure(
+    TextEditingController c,
+    PlateMode mode, {
+    bool openSaved = false,
+  }) async {
+    final key = _tapKey(mode);
+    final saved = openSaved ? _wood.taps[key] : null;
+    if (saved != null) {
+      final file = await WoodStorage.tapFile(saved.fileName);
+      final exists = await file.exists();
+      if (!mounted) return;
+      if (!exists) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se encuentra la grabación')),
+        );
+        return;
+      }
+    }
+
+    final result = await Navigator.of(context).push<TapCaptureResult>(
       MaterialPageRoute(
         builder: (_) => TapCaptureScreen(
           mode: mode,
@@ -304,11 +350,26 @@ class _WoodScreenState extends State<WoodScreen> {
           panelThicknessMm: _wood.panelThickness,
           massG: _wood.mass,
           maxFrequency: _isBrace ? 1200 : 400,
+          keepRecording: true,
+          savedTap: saved,
         ),
       ),
     );
-    if (value == null || !mounted) return;
-    c.text = value.toStringAsFixed(1);
+    if (result == null) return;
+    final record = result.record;
+    if (record != null) _tapsToCheck.add(record.fileName);
+    if (!mounted) {
+      WoodStorage.deleteUnusedTaps(_tapsToCheck.toList());
+      return;
+    }
+    final previous = _wood.taps[key];
+    if (previous != null) _tapsToCheck.add(previous.fileName);
+    if (record != null) {
+      _wood.taps[key] = record;
+    } else {
+      _wood.taps.remove(key);
+    }
+    c.text = result.frequency.toStringAsFixed(1);
     _onChanged();
   }
 

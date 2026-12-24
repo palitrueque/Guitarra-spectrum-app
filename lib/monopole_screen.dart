@@ -90,13 +90,13 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
   }
 
   Future<void> _measure(TextEditingController c) async {
-    final value = await Navigator.of(context).push<double>(
+    final result = await Navigator.of(context).push<TapCaptureResult>(
       MaterialPageRoute(
         builder: (_) => const TapCaptureScreen(mode: PlateMode.monopole),
       ),
     );
-    if (value == null || !mounted) return;
-    c.text = value.toStringAsFixed(1);
+    if (result == null || !mounted) return;
+    c.text = result.frequency.toStringAsFixed(1);
     _onChanged();
   }
 

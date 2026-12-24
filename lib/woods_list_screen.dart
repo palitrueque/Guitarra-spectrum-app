@@ -116,7 +116,9 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
     final file = File(
         '${dir.path}/${safeName.isEmpty ? 'ficha' : safeName}.json');
     await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(wood.toJson()),
+      // Sin las grabaciones de los golpes: se quedan en este telefono.
+      const JsonEncoder.withIndent('  ')
+          .convert(wood.toJson()..remove('taps')),
     );
     await SharePlus.instance.share(
       ShareParams(
@@ -183,6 +185,7 @@ class _WoodsListScreenState extends State<WoodsListScreen> {
       for (final item in items) {
         final json = Map<String, dynamic>.from(item as Map);
         json['id'] = '${WoodStorage.generateId()}_$count';
+        json.remove('taps');
         final wood = WoodModel.fromJson(json);
         await WoodStorage.add(wood);
         count++;

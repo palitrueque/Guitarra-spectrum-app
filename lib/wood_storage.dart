@@ -48,8 +48,39 @@ class WoodStorage {
 
   static Future<void> delete(String id) async {
     final list = await load();
+    final files = [
+      for (final w in list)
+        if (w.id == id)
+          for (final t in w.taps.values) t.fileName,
+    ];
     list.removeWhere((w) => w.id == id);
     await save(list);
+    await deleteUnusedTaps(files);
+  }
+
+  /// Archivo de una grabacion de golpes guardada.
+  static Future<File> tapFile(String fileName) async {
+    final dir = await getApplicationDocumentsDirectory();
+    final folder = Directory('${dir.path}/wood_taps');
+    if (!await folder.exists()) await folder.create(recursive: true);
+    return File('${folder.path}/$fileName');
+  }
+
+  /// Borra las grabaciones de [fileNames] que ya no use ninguna ficha. Una
+  /// grabacion puede estar en varias, si se guardo con otro nombre.
+  static Future<void> deleteUnusedTaps(Iterable<String> fileNames) async {
+    if (fileNames.isEmpty) return;
+    final used = {
+      for (final w in await load())
+        for (final t in w.taps.values) t.fileName,
+    };
+    for (final name in fileNames) {
+      if (used.contains(name)) continue;
+      try {
+        final file = await tapFile(name);
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+    }
   }
 
   static String generateId() =>
