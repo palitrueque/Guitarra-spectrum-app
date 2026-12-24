@@ -283,6 +283,8 @@ class _WoodScreenState extends State<WoodScreen> {
           mode: mode,
           panelLengthMm: _wood.panelLength,
           panelWidthMm: _wood.panelWidth,
+          panelThicknessMm: _wood.panelThickness,
+          massG: _wood.mass,
           maxFrequency: _isBrace ? 1200 : 400,
         ),
       ),

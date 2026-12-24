@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +22,8 @@ class TapCaptureScreen extends StatefulWidget {
   final PlateMode mode;
   final double? panelLengthMm;
   final double? panelWidthMm;
+  final double? panelThicknessMm;
+  final double? massG;
   final double maxFrequency; // limite superior del espectro (Hz)
 
   const TapCaptureScreen({
@@ -28,6 +31,8 @@ class TapCaptureScreen extends StatefulWidget {
     required this.mode,
     this.panelLengthMm,
     this.panelWidthMm,
+    this.panelThicknessMm,
+    this.massG,
     this.maxFrequency = 400,
   });
 
@@ -51,6 +56,13 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
   int? _peakIndex;
   PeakStats? _stats;
 
+  // Rango en el que se busca el pico: automatico, pero se puede cambiar.
+  static const double _minFrequency = 20;
+  late double _maxFrequency;
+  late RangeValues _range;
+  final TextEditingController _rangeMinCtrl = TextEditingController();
+  final TextEditingController _rangeMaxCtrl = TextEditingController();
+
   // Deteccion de golpes en directo (para el contador y la parada
   // automatica). El analisis final se hace igualmente sobre el archivo.
   static const int _maxSeconds = 30;
@@ -65,7 +77,25 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
   Timer? _autoStopTimer;
 
   @override
+  void initState() {
+    super.initState();
+    final expected = _expectedRange();
+    // Piezas cortas o gruesas pueden sonar por encima del limite normal.
+    _maxFrequency = widget.maxFrequency;
+    if (expected != null && expected.end * 1.2 > _maxFrequency) {
+      _maxFrequency = math.min(5000.0, expected.end * 1.2);
+    }
+    final start =
+        (expected?.start ?? _minFrequency).clamp(_minFrequency, _maxFrequency - 5);
+    final end = (expected?.end ?? _maxFrequency).clamp(start + 5, _maxFrequency);
+    _range = RangeValues(start.toDouble(), end.toDouble());
+    _syncRangeFields();
+  }
+
+  @override
   void dispose() {
+    _rangeMinCtrl.dispose();
+    _rangeMaxCtrl.dispose();
     _timer?.cancel();
     _autoStopTimer?.cancel();
     _ampSub?.cancel();
@@ -193,7 +223,8 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
       final wav = await WavReader.readFile(path);
       final result = await Future(() => MultiHitAnalyzer.analyze(
             wav,
-            fMax: widget.maxFrequency,
+            fMin: _minFrequency,
+            fMax: _maxFrequency,
           ));
       if (!mounted) return;
       if (result == null) {
@@ -203,21 +234,14 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
               'más fuerte o a acercar el teléfono.';
         });
       } else {
-        // Monopolo: se propone el pico mas alto de la zona de la tapa (con
-        // masa añadida baja bastante). Se puede tocar otro en el grafico.
-        final idx = (widget.mode == PlateMode.monopole
-                ? result.strongestPeakIn(90, 260)
-                : null) ??
-            result.strongestPeakIndex;
         setState(() {
           _result = result;
-          _peakIndex = idx;
-          _stats = result.statsForPeak(idx);
+          _pickPeakInRange();
           _isAnalyzing = false;
           _message = result.hitCount == 1
               ? 'Solo se ha detectado 1 golpe. Para promediar, da 3-5 '
                   'golpes dejando 1–1,5 s entre uno y otro.'
-              : (_stats!.usedCount < 3
+              : (_stats != null && _stats!.usedCount < 3
                   ? 'Menos de 3 golpes válidos: conviene repetir la medida.'
                   : null);
         });
@@ -245,6 +269,200 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
       _peakIndex = idx;
       _stats = r.statsForPeak(idx);
     });
+  }
+
+  /// Pico mas alto dentro del rango elegido. Si no hay ninguno, no se
+  /// elige nada.
+  void _pickPeakInRange() {
+    final r = _result;
+    if (r == null) return;
+    final idx = r.strongestPeakIn(_range.start, _range.end);
+    _peakIndex = idx;
+    _stats = idx != null ? r.statsForPeak(idx) : null;
+  }
+
+  void _setRange(RangeValues range) {
+    double start = range.start.clamp(_minFrequency, _maxFrequency).toDouble();
+    double end = range.end.clamp(_minFrequency, _maxFrequency).toDouble();
+    if (end < start) {
+      final t = start;
+      start = end;
+      end = t;
+    }
+    if (end - start < 5) {
+      end = math.min(_maxFrequency, start + 5);
+      start = end - 5;
+    }
+    setState(() {
+      _range = RangeValues(start, end);
+      _syncRangeFields();
+      _pickPeakInRange();
+    });
+  }
+
+  void _syncRangeFields() {
+    _rangeMinCtrl.text = _range.start.toStringAsFixed(0);
+    _rangeMaxCtrl.text = _range.end.toStringAsFixed(0);
+  }
+
+  void _applyRangeFields() {
+    double? parse(String s) => double.tryParse(s.trim().replaceAll(',', '.'));
+    final a = parse(_rangeMinCtrl.text);
+    final b = parse(_rangeMaxCtrl.text);
+    if (a == null || b == null) {
+      setState(_syncRangeFields);
+      return;
+    }
+    // Sin cambios (solo se ha tocado el campo): se respeta el pico elegido.
+    if (a.round() == _range.start.round() && b.round() == _range.end.round()) {
+      return;
+    }
+    _setRange(RangeValues(a, b));
+  }
+
+  /// Donde deberia caer el pico de cada golpe, segun las medidas de la
+  /// pieza. Usa las mismas formulas que el calculo de rigidez, con la
+  /// velocidad del sonido habitual en maderas de tapa (ligeras) o de fondo
+  /// (densas). Null si faltan medidas.
+  RangeValues? _expectedRange() {
+    // Boca tapada, con o sin masa añadida.
+    if (widget.mode == PlateMode.monopole) return const RangeValues(90, 260);
+
+    final l = (widget.panelLengthMm ?? 0) / 1000;
+    final w = (widget.panelWidthMm ?? 0) / 1000;
+    final h = (widget.panelThicknessMm ?? 0) / 1000;
+    if (l <= 0 || w <= 0 || h <= 0) return null;
+
+    // Sin peso no se sabe si es ligera o densa: rango que cubre las dos.
+    final mass = (widget.massG ?? 0) / 1000;
+    final density = mass > 0 ? mass / (l * w * h) : null;
+    final light = density == null || density < 550;
+    final dense = density == null || density >= 550;
+
+    double low; // velocidad del sonido, m/s
+    double high;
+    double perSpeed; // Hz por cada m/s
+    switch (widget.mode) {
+      case PlateMode.longitudinal:
+        low = dense ? 3200 : 4300;
+        high = light ? 6500 : 5300;
+        perSpeed = h / (l * l * math.sqrt(0.94146));
+        break;
+      case PlateMode.cross:
+        low = light ? 850 : 1100;
+        high = dense ? 2100 : 1800;
+        perSpeed = h / (w * w * math.sqrt(0.94146));
+        break;
+      case PlateMode.twist:
+        low = dense ? 900 : 1000;
+        high = light ? 1800 : 1600;
+        perSpeed = h / (l * w * math.sqrt(1.21585));
+        break;
+      case PlateMode.monopole:
+        return null;
+    }
+    return RangeValues(low * perSpeed, high * perSpeed);
+  }
+
+  /// Aviso si el pico elegido no parece fiable. Null si todo va bien.
+  String? _rangeWarning(MultiHitResult r) {
+    final idx = _peakIndex;
+    if (idx == null) {
+      return 'No hay ningún pico en este rango. Amplíalo o toca un pico en '
+          'el gráfico.';
+    }
+    final mag = r.averageMagnitudes;
+    final f = r.frequencies[idx];
+    if (f < _range.start || f > _range.end) return null; // elegido a mano
+
+    double maxAll = 0;
+    double maxInRange = 0;
+    for (int i = 0; i < mag.length; i++) {
+      if (mag[i] > maxAll) maxAll = mag[i];
+      if (r.frequencies[i] >= _range.start &&
+          r.frequencies[i] <= _range.end &&
+          mag[i] > maxInRange) {
+        maxInRange = mag[i];
+      }
+    }
+    if (mag[idx] < 0.999 * maxInRange &&
+        mag[idx] == mag[r.strongestPeakIn(_range.start, _range.end) ?? idx]) {
+      return 'Hay un pico más fuerte justo en el borde del rango. Comprueba '
+          'si es el que buscas.';
+    }
+    if (mag[idx] < 0.1 * maxAll) {
+      return 'Este pico es muy débil. Comprueba que has sujetado y golpeado '
+          'donde indica el dibujo.';
+    }
+    return null;
+  }
+
+  /// Rango en el que se busca el pico: deslizador, valores y "Auto".
+  Widget _buildRangeControls() {
+    final auto = _expectedRange();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Buscar el pico entre',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            RangeSlider(
+              values: _range,
+              min: _minFrequency,
+              max: _maxFrequency,
+              onChanged: _setRange,
+            ),
+            Row(
+              children: [
+                Expanded(child: _rangeField(_rangeMinCtrl, 'Mínimo')),
+                const SizedBox(width: 8),
+                Expanded(child: _rangeField(_rangeMaxCtrl, 'Máximo')),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () => _setRange(
+                    auto ?? RangeValues(_minFrequency, _maxFrequency),
+                  ),
+                  child: const Text('Auto'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              widget.mode == PlateMode.monopole
+                  ? 'Zona habitual de la tapa con la boca tapada.'
+                  : auto != null
+                      ? 'Auto: según las medidas de la ficha.'
+                      : 'Pon largo, ancho y grosor en la ficha para que la '
+                          'app calcule el rango.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _rangeField(TextEditingController c, String label) {
+    return TextField(
+      controller: c,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      onSubmitted: (_) => _applyRangeFields(),
+      onTapOutside: (_) {
+        if (!FocusScope.of(context).hasFocus) return;
+        FocusScope.of(context).unfocus();
+        _applyRangeFields();
+      },
+      decoration: InputDecoration(
+        labelText: label,
+        suffixText: 'Hz',
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+    );
   }
 
   // ---------------------------------------------------------------------
@@ -275,9 +493,10 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
               const SizedBox(height: 24),
               const Center(child: CircularProgressIndicator()),
             ],
-            if (_result != null && _stats != null) ...[
-              if (_result!.frequencies[_peakIndex!] >=
-                  0.95 * widget.maxFrequency) ...[
+            if (_result != null) ...[
+              if (_peakIndex != null &&
+                  _result!.frequencies[_peakIndex!] >=
+                      0.95 * _maxFrequency) ...[
                 const SizedBox(height: 12),
                 Card(
                   color: Colors.orange.shade50,
@@ -292,7 +511,7 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
                         Expanded(
                           child: Text(
                             'El pico está en el límite del rango analizado '
-                            '(${widget.maxFrequency.toStringAsFixed(0)} Hz): '
+                            '(${_maxFrequency.toStringAsFixed(0)} Hz): '
                             'puede que el modo real esté más arriba. '
                             '¿Es un listón? Usa una ficha de listón.',
                             style: TextStyle(color: Colors.orange.shade900),
@@ -311,8 +530,18 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
                 style: Theme.of(context).textTheme.bodySmall,
                 textAlign: TextAlign.center,
               ),
+              if (_rangeWarning(_result!) != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _rangeWarning(_result!)!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.orange.shade800),
+                ),
+              ],
               const SizedBox(height: 12),
-              _buildStats(_stats!),
+              if (_stats != null) _buildStats(_stats!),
+              const SizedBox(height: 12),
+              _buildRangeControls(),
             ],
             const SizedBox(height: 32),
           ],
@@ -518,12 +747,13 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
 
   Widget _buildChart(MultiHitResult r) {
     final maxMag = r.averageMagnitudes.reduce((a, b) => a > b ? a : b);
-    final selectedFreq = r.frequencies[_peakIndex!];
+    final selectedFreq = _peakIndex != null ? r.frequencies[_peakIndex!] : null;
     final color = Theme.of(context).colorScheme.primary;
 
     return SizedBox(
       height: 220,
       child: LineChart(
+        duration: Duration.zero,
         LineChartData(
           minX: r.frequencies.first,
           maxX: r.frequencies.last,
@@ -535,7 +765,9 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
             bottomTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
-                interval: widget.maxFrequency > 500 ? 200 : 50,
+                interval: _maxFrequency > 1500
+                    ? 500
+                    : (_maxFrequency > 500 ? 200 : 50),
                 reservedSize: 24,
                 getTitlesWidget: (value, meta) => Text(
                   value.toInt().toString(),
@@ -555,11 +787,22 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
           ),
           extraLinesData: ExtraLinesData(
             verticalLines: [
-              VerticalLine(
-                x: selectedFreq,
-                color: Colors.red,
-                strokeWidth: 1.5,
-                dashArray: [4, 4],
+              if (selectedFreq != null)
+                VerticalLine(
+                  x: selectedFreq,
+                  color: Colors.red,
+                  strokeWidth: 1.5,
+                  dashArray: [4, 4],
+                ),
+            ],
+          ),
+          // Franja del rango elegido; fuera de ella, la curva va en gris.
+          rangeAnnotations: RangeAnnotations(
+            verticalRangeAnnotations: [
+              VerticalRangeAnnotation(
+                x1: math.max(_range.start, r.frequencies.first),
+                x2: math.min(_range.end, r.frequencies.last),
+                color: color.withAlpha(28),
               ),
             ],
           ),
@@ -570,8 +813,20 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
                   FlSpot(r.frequencies[i], r.averageMagnitudes[i]),
               ],
               isCurved: false,
-              color: color,
+              color: Colors.grey.shade400,
               barWidth: 1.2,
+              dotData: const FlDotData(show: false),
+            ),
+            LineChartBarData(
+              spots: [
+                for (int i = 0; i < r.frequencies.length; i++)
+                  if (r.frequencies[i] >= _range.start &&
+                      r.frequencies[i] <= _range.end)
+                    FlSpot(r.frequencies[i], r.averageMagnitudes[i]),
+              ],
+              isCurved: false,
+              color: color,
+              barWidth: 1.4,
               dotData: const FlDotData(show: false),
             ),
           ],
@@ -584,7 +839,12 @@ class _TapCaptureScreenState extends State<TapCaptureScreen> {
                   response.lineBarSpots!.isEmpty) {
                 return;
               }
-              _selectPeak(response.lineBarSpots!.first.spotIndex);
+              // Por frecuencia: las dos curvas no tienen los mismos indices.
+              _selectPeak(
+                ((response.lineBarSpots!.first.x - r.frequencies.first) /
+                        r.frequencyResolution)
+                    .round(),
+              );
             },
           ),
         ),
