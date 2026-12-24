@@ -200,15 +200,16 @@ class _WoodScreenState extends State<WoodScreen> {
             const SizedBox(height: 12),
             _tapField(_fLCtrl, 'Longitudinal fL', PlateMode.longitudinal),
             if (!_isBrace) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 20),
               _tapField(_fCCtrl, 'Transversal fC', PlateMode.cross),
-              const SizedBox(height: 12),
+              const SizedBox(height: 20),
               _tapField(_fTCtrl, 'Torsión fT', PlateMode.twist),
             ],
             const SizedBox(height: 8),
             Text(
-              'Pulsa el micrófono para medir cada golpe (media de varios). '
-              'Con el icono de la derecha vuelves a abrir la grabación.',
+              'Pulsa "Medir" para grabar cada golpe (media de varios). '
+              'Con "Ver y ajustar" vuelves a abrir la grabación para cambiar '
+              'el rango o la frecuencia.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 16),
@@ -278,34 +279,38 @@ class _WoodScreenState extends State<WoodScreen> {
     );
   }
 
-  /// Campo de frecuencia de golpe con boton de microfono, que abre la
-  /// pantalla de captura de varios golpes y escribe aqui la media.
-  /// Si hay una grabacion guardada, otro boton permite volver a abrirla.
+  /// Campo de frecuencia de golpe. Debajo, un boton para medirla con el
+  /// microfono y, si hay una grabacion guardada, otro para volver a abrirla.
   Widget _tapField(
       TextEditingController c, String label, PlateMode mode) {
     final hasRecording = _wood.taps.containsKey(_tapKey(mode));
-    return TextField(
-      controller: c,
-      onChanged: (_) => _onChanged(),
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(
-        labelText: label,
-        suffixText: 'Hz',
-        border: const OutlineInputBorder(),
-        isDense: true,
-        prefixIcon: IconButton(
-          icon: const Icon(Icons.mic),
-          tooltip: 'Medir con varios golpes',
-          onPressed: () => _measure(c, mode),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _numberField(c, label, 'Hz'),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _measure(c, mode),
+                icon: const Icon(Icons.mic, size: 18),
+                label: Text(hasRecording ? 'Medir de nuevo' : 'Medir'),
+              ),
+            ),
+            if (hasRecording) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => _measure(c, mode, openSaved: true),
+                  icon: const Icon(Icons.graphic_eq, size: 18),
+                  label: const Text('Ver y ajustar'),
+                ),
+              ),
+            ],
+          ],
         ),
-        suffixIcon: hasRecording
-            ? IconButton(
-                icon: const Icon(Icons.graphic_eq),
-                tooltip: 'Abrir la grabación guardada',
-                onPressed: () => _measure(c, mode, openSaved: true),
-              )
-            : null,
-      ),
+      ],
     );
   }
 
