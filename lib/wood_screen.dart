@@ -19,6 +19,7 @@ class WoodScreen extends StatefulWidget {
 class _WoodScreenState extends State<WoodScreen> {
   late WoodModel _wood;
   bool _isDirty = false;
+  late String _savedName; // nombre con el que esta guardada la ficha
 
   late final TextEditingController _nameCtrl;
   late final TextEditingController _speciesCtrl;
@@ -46,6 +47,7 @@ class _WoodScreenState extends State<WoodScreen> {
   void initState() {
     super.initState();
     _wood = widget.wood;
+    _savedName = _wood.name.trim();
     _nameCtrl = TextEditingController(text: _wood.name);
     _speciesCtrl = TextEditingController(text: _wood.species);
     _targetFreqCtrl = TextEditingController(text: _fmt(_wood.targetFreq));
@@ -102,12 +104,28 @@ class _WoodScreenState extends State<WoodScreen> {
     });
   }
 
+  /// Con el mismo nombre actualiza la ficha. Si el nombre ha cambiado,
+  /// guarda una ficha nueva y la original se queda como estaba.
+  /// (Para cambiar solo el nombre esta "Renombrar" en la lista.)
   Future<void> _save() async {
+    final name = _wood.name.trim();
+    final isNew = name.isNotEmpty && name != _savedName;
+    if (isNew) {
+      final json = _wood.toJson();
+      json['id'] = WoodStorage.generateId();
+      json['name'] = name;
+      _wood = WoodModel.fromJson(json);
+      _savedName = name;
+    }
     await WoodStorage.update(_wood);
     if (!mounted) return;
     setState(() => _isDirty = false);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Ficha guardada')),
+      SnackBar(
+        content: Text(
+          isNew ? 'Guardada como ficha nueva: "$name"' : 'Ficha guardada',
+        ),
+      ),
     );
   }
 
