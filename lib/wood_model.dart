@@ -16,19 +16,34 @@ class TapRecord {
   final double peak; // Hz
   final double rangeMin;
   final double rangeMax;
+  final DateTime? recordedAt;
+  final String note;
 
   const TapRecord({
     required this.fileName,
     required this.peak,
     required this.rangeMin,
     required this.rangeMax,
+    this.recordedAt,
+    this.note = '',
   });
+
+  /// Cuando se grabo. Las primeras grabaciones guardadas no tienen fecha,
+  /// pero esta en el nombre del archivo (taps_<milisegundos>.wav).
+  DateTime? get date {
+    if (recordedAt != null) return recordedAt;
+    final match = RegExp(r'taps_(\d+)').firstMatch(fileName);
+    final ms = match == null ? null : int.tryParse(match.group(1)!);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
 
   Map<String, dynamic> toJson() => {
         'file': fileName,
         'peak': peak,
         'rangeMin': rangeMin,
         'rangeMax': rangeMax,
+        if (recordedAt != null) 'date': recordedAt!.toIso8601String(),
+        if (note.isNotEmpty) 'note': note,
       };
 
   static Map<String, TapRecord> mapFromJson(dynamic json) {
@@ -51,11 +66,15 @@ class TapRecord {
     if (file is! String || peak is! num || min is! num || max is! num) {
       return null;
     }
+    final date = json['date'];
+    final note = json['note'];
     return TapRecord(
       fileName: file,
       peak: peak.toDouble(),
       rangeMin: min.toDouble(),
       rangeMax: max.toDouble(),
+      recordedAt: date is String ? DateTime.tryParse(date) : null,
+      note: note is String ? note : '',
     );
   }
 }

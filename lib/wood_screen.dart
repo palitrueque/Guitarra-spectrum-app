@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'analysis/plate_calculator.dart';
 import 'tap_capture_screen.dart';
+import 'tap_record_info.dart';
 import 'wood_model.dart';
 import 'wood_storage.dart';
 
@@ -209,7 +210,7 @@ class _WoodScreenState extends State<WoodScreen> {
             Text(
               'Pulsa "Medir" para grabar cada golpe (media de varios). '
               'Con "Ver y ajustar" vuelves a abrir la grabación para cambiar '
-              'el rango o la frecuencia.',
+              'el rango, la frecuencia o la nota.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 16),
@@ -310,6 +311,7 @@ class _WoodScreenState extends State<WoodScreen> {
             ],
           ],
         ),
+        if (hasRecording) TapRecordInfo(record: _wood.taps[_tapKey(mode)]!),
       ],
     );
   }

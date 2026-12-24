@@ -23,7 +23,7 @@ class LibraryScreen extends StatefulWidget {
 
 class _LibraryScreenState extends State<LibraryScreen> {
   List<RecordingInfo> _recordings = [];
-  Map<String, String> _notes = {};
+  Map<String, String> _notes = {}; // por nombre de archivo
   bool _isLoading = true;
   bool _isComparing = false;
   final Set<String> _selectedPaths = {};
@@ -110,8 +110,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
     _load();
   }
 
+  String? _noteOf(RecordingInfo info) =>
+      _notes[RecordingNotes.keyOf(info.file.path)];
+
   Future<void> _editNote(RecordingInfo info) async {
-    final controller = TextEditingController(text: _notes[info.file.path]);
+    final controller = TextEditingController(text: _noteOf(info));
     final note = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -187,7 +190,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _share(RecordingInfo info) async {
     // Si la grabacion tiene nota, marcas o medida de monopolo, se comparte una
     // copia del .wav con esos datos dentro (se sigue abriendo igual).
-    final note = _notes[info.file.path];
+    final note = _noteOf(info);
     final mono = await MonopoleStorage.findByRecording(info.file.path);
     final modes = await RecordingModes.get(info.file.path);
     String sharePath = info.file.path;
@@ -431,7 +434,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             subtitle: Text(
               '${DateFormat('dd/MM/yyyy HH:mm').format(info.modified)}  '
               '|  ${(info.sizeBytes / 1024).toStringAsFixed(1)} KB'
-              '${_notes[info.file.path] != null ? '\n${_notes[info.file.path]!.split('\n').first}' : ''}',
+              '${_noteOf(info) != null ? '\n${_noteOf(info)!.split('\n').first}' : ''}',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),

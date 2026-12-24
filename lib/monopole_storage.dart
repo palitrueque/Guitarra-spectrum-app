@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 import 'monopole_model.dart';
+import 'recording_notes.dart';
 import 'wood_storage.dart';
 
 /// Guarda las fichas de movilidad de monopolo en `monopoles.json`.
@@ -54,11 +55,18 @@ class MonopoleStorage {
     await WoodStorage.deleteUnusedTaps(files);
   }
 
+  /// Compara solo el nombre del archivo: en iOS la carpeta de la app puede
+  /// cambiar de ruta al actualizarla.
+  static bool _isFor(MonopoleModel m, String recordingPath) =>
+      m.recordingPath != null &&
+      RecordingNotes.keyOf(m.recordingPath!) ==
+          RecordingNotes.keyOf(recordingPath);
+
   /// Medida unida a una grabacion (null si no tiene).
   static Future<MonopoleModel?> findByRecording(String recordingPath) async {
     final list = await load();
     for (final m in list) {
-      if (m.recordingPath == recordingPath) return m;
+      if (_isFor(m, recordingPath)) return m;
     }
     return null;
   }
@@ -68,7 +76,7 @@ class MonopoleStorage {
     final list = await load();
     bool changed = false;
     for (final m in list) {
-      if (m.recordingPath == oldPath) {
+      if (_isFor(m, oldPath)) {
         m.recordingPath = newPath;
         changed = true;
       }
@@ -81,8 +89,8 @@ class MonopoleStorage {
     final list = await load();
     final before = list.length;
     final files =
-        _tapFiles(list.where((m) => m.recordingPath == recordingPath));
-    list.removeWhere((m) => m.recordingPath == recordingPath);
+        _tapFiles(list.where((m) => _isFor(m, recordingPath)));
+    list.removeWhere((m) => _isFor(m, recordingPath));
     if (list.length != before) {
       await save(list);
       await WoodStorage.deleteUnusedTaps(files);

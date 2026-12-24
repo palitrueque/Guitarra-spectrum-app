@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'monopole_model.dart';
 import 'monopole_storage.dart';
 import 'tap_capture_screen.dart';
+import 'tap_record_info.dart';
 import 'wood_storage.dart';
 
 /// Ficha de movilidad de monopolo: metodo dinamico (masa añadida) o
@@ -322,6 +323,7 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
             ],
           ],
         ),
+        if (hasRecording) TapRecordInfo(record: _item.taps[key]!),
       ],
     );
   }
