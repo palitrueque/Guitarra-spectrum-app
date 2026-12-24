@@ -372,6 +372,11 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                 topFrequency: _modes[BodyMode.top] != null
                     ? _frequencyAt(_modes[BodyMode.top]!)
                     : null,
+                modeFrequencies: {
+                  for (final mode in BodyMode.values)
+                    if (_modes[mode] != null)
+                      mode: _frequencyAt(_modes[mode]!),
+                },
               ),
             ),
           );

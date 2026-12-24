@@ -4,6 +4,7 @@ import '../monopole_list_screen.dart';
 import '../monopole_model.dart';
 import '../monopole_screen.dart';
 import '../monopole_storage.dart';
+import 'body_modes.dart';
 import 'fft_processor.dart';
 import 'octave_bands_screen.dart';
 import 'pcolor_screen.dart';
@@ -20,6 +21,7 @@ class MoreAnalysisScreen extends StatelessWidget {
   final String? recordingPath; // grabacion analizada (para el monopolo)
   final double? selectedFrequency; // pico seleccionado en el espectro
   final double? topFrequency; // pico marcado como tapa
+  final Map<BodyMode, double> modeFrequencies; // aire, tapa y fondo
 
   const MoreAnalysisScreen({
     super.key,
@@ -28,6 +30,7 @@ class MoreAnalysisScreen extends StatelessWidget {
     this.recordingPath,
     this.selectedFrequency,
     this.topFrequency,
+    this.modeFrequencies = const {},
   });
 
   /// Movilidad de monopolo unida a la grabacion: si ya tiene medida la
@@ -175,7 +178,10 @@ class MoreAnalysisScreen extends StatelessWidget {
             subtitle: 'Evolucion del espectro en el tiempo (vista 3D)',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(
-                builder: (_) => WaterfallScreen(wav: wav),
+                builder: (_) => WaterfallScreen(
+                  wav: wav,
+                  modeFrequencies: modeFrequencies,
+                ),
               ),
             ),
           ),
