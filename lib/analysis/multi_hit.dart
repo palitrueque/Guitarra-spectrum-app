@@ -264,7 +264,7 @@ class MultiHitAnalyzer {
     int nfft = 65536,
     double fMin = 20,
     double fMax = 400,
-    bool longWindow = false,
+    bool longWindow = true,
   }) {
     final samples = wav.samples;
     final starts = detectHits(samples, wav.sampleRate);

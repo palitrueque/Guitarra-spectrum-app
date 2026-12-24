@@ -56,6 +56,7 @@ class SpectrumResult {
 /// para mantener consistencia con las mediciones previas en MATLAB.
 class FftProcessor {
   static const double longWindowSeconds = 0.4;
+  static const double _longWindowFadeIn = 0.002;
 
   /// Indice de la muestra donde empieza el golpe: busca el pico mas fuerte
   /// de la grabacion, retrocede hasta 20 ms y devuelve la primera muestra
@@ -89,15 +90,16 @@ class FftProcessor {
   /// por defecto, igual que en el script de MATLAB.
   /// thannSeconds: duracion de la ventana de Hann aplicada al inicio
   /// de la grabacion (100 ms por defecto, igual que en MATLAB).
-  /// longWindow: usa 400 ms en vez de [thannSeconds]. Empieza al maximo en
-  /// el golpe y baja suavemente hasta cero; separa mejor los modos que
-  /// estan muy juntos. Las amplitudes no son comparables con las de 100 ms.
+  /// longWindow: 400 ms (por defecto) en vez de [thannSeconds]. Sube en
+  /// 2 ms, para no crear agudos falsos, y baja suavemente hasta cero;
+  /// separa mejor los modos que estan muy juntos. Las amplitudes no son
+  /// comparables con las de 100 ms.
   static SpectrumResult computeSpectrum(
     WavData wav, {
     int nfft = 65536,
     double thannSeconds = 0.1,
     double ythreshold = 0.01,
-    bool longWindow = false,
+    bool longWindow = true,
   }) {
     final fs = wav.sampleRate.toDouble();
     final allSamples = wav.samples;
@@ -115,9 +117,15 @@ class FftProcessor {
     for (int i = 0; i < n; i++) {
       final t = i / fs;
       if (longWindow) {
-        yw[i] = t < longWindowSeconds
-            ? y[i] * 0.5 * (1 + math.cos(math.pi * t / longWindowSeconds))
-            : 0.0;
+        if (t < longWindowSeconds) {
+          double hw = 0.5 * (1 + math.cos(math.pi * t / longWindowSeconds));
+          if (t < _longWindowFadeIn) {
+            hw *= 0.5 * (1 - math.cos(math.pi * t / _longWindowFadeIn));
+          }
+          yw[i] = y[i] * hw;
+        } else {
+          yw[i] = 0.0;
+        }
       } else if (t < thannSeconds) {
         final hw = 0.5 * (1 - math.cos(2 * math.pi * t / thannSeconds));
         yw[i] = y[i] * hw;

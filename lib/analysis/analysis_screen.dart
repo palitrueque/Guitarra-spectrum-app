@@ -48,8 +48,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   bool _fullRange = false; // false: 50-500 Hz; true: 0-1190 Hz
   bool _useDb = false;
 
-  // Ventana de analisis: 100 ms (la de siempre) o 400 ms.
-  bool _longWindow = false;
+  // Ventana de analisis: 400 ms, o 100 ms (la original de MATLAB).
+  bool _longWindow = true;
 
   // Q por caida de cada pico ya calculado (indice -> Q).
   List<int> _hitStarts = [];
