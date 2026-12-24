@@ -59,8 +59,30 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   static const double _axisHeight = 28; // eje horizontal
   static const double _dbFloor = -60;
 
-  double get _viewMin => _fullRange ? 0 : 50;
-  double get _viewMax => _fullRange ? 1190 : 500;
+  // Zoom con dos dedos: rango visible en Hz. Null si no hay zoom.
+  double? _zoomMin;
+  double? _zoomMax;
+  static const double _freqLimit = 1190;
+  static const double _minZoomSpan = 40;
+
+  bool get _isZoomed => _zoomMin != null;
+  double get _viewMin => _zoomMin ?? (_fullRange ? 0 : 50);
+  double get _viewMax => _zoomMax ?? (_fullRange ? _freqLimit : 500);
+
+  // Dedos sobre el grafico y estado al empezar a separar o juntar.
+  final Map<int, Offset> _pointers = {};
+  bool _pinching = false; // hasta que se vuelve a tocar con un solo dedo
+  bool _scrollLocked = false; // la pagina no se mueve con dos dedos
+  double _pinchDistance = 1;
+  double _pinchAnchorHz = 0; // frecuencia que queda entre los dos dedos
+  double _pinchSpan = 0;
+  int? _selectedBeforeTouch;
+
+  // Para reconocer el doble toque.
+  Offset _downPosition = Offset.zero;
+  bool _touchMoved = false;
+  DateTime? _lastTapTime;
+  Offset _lastTapPosition = Offset.zero;
 
   int? _sampleRate;
   int? _bitsPerSample;
@@ -329,7 +351,9 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 
     final freqCaption = Center(
       child: Text(
-        'Frecuencia [Hz]',
+        _isZoomed
+            ? 'Frecuencia [Hz] · doble toque para quitar el zoom'
+            : 'Frecuencia [Hz] · dos dedos para hacer zoom',
         style: Theme.of(context).textTheme.bodySmall,
       ),
     );
@@ -363,6 +387,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     // fija razonable en vez de "Expanded" (que se quedaria sin espacio).
     if (isLandscape) {
       return SingleChildScrollView(
+        physics:
+            _scrollLocked ? const NeverScrollableScrollPhysics() : null,
         padding: const EdgeInsets.all(16.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -392,6 +418,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     final chartHeight =
         (MediaQuery.of(context).size.height * 0.4).clamp(260.0, 420.0);
     return SingleChildScrollView(
+      physics: _scrollLocked ? const NeverScrollableScrollPhysics() : null,
       padding: const EdgeInsets.all(16.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -516,6 +543,95 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     return math.max(_dbFloor, db);
   }
 
+  void _resetZoom() {
+    _zoomMin = null;
+    _zoomMax = null;
+  }
+
+  /// Separacion entre lineas verticales segun lo que se ve.
+  double get _axisInterval {
+    final span = _viewMax - _viewMin;
+    if (span > 600) return 100;
+    if (span > 250) return 50;
+    if (span > 120) return 20;
+    if (span > 60) return 10;
+    return 5;
+  }
+
+  void _onChartPointerDown(PointerDownEvent event, double plotWidth) {
+    if (_pointers.isEmpty) {
+      _pinching = false;
+      _touchMoved = false;
+      _downPosition = event.localPosition;
+      _selectedBeforeTouch = _selectedIndex;
+    }
+    _pointers[event.pointer] = event.localPosition;
+    if (_pointers.length == 2) {
+      _startPinch(plotWidth);
+      setState(() {
+        _pinching = true;
+        _scrollLocked = true;
+        // El primer dedo pudo cambiar el pico tocado: se deja como estaba.
+        _selectedIndex = _selectedBeforeTouch;
+      });
+    }
+  }
+
+  void _startPinch(double plotWidth) {
+    final points = _pointers.values.toList();
+    final center = (points[0].dx + points[1].dx) / 2 - _axisWidth;
+    _pinchDistance = math.max(20.0, (points[0] - points[1]).distance);
+    _pinchSpan = _viewMax - _viewMin;
+    _pinchAnchorHz = _viewMin + center / plotWidth * _pinchSpan;
+  }
+
+  void _onChartPointerMove(PointerMoveEvent event, double plotWidth) {
+    if (!_pointers.containsKey(event.pointer)) return;
+    _pointers[event.pointer] = event.localPosition;
+    if ((event.localPosition - _downPosition).distance > 12) {
+      _touchMoved = true;
+    }
+    if (!_pinching || _pointers.length != 2 || plotWidth <= 0) return;
+
+    final points = _pointers.values.toList();
+    final center = (points[0].dx + points[1].dx) / 2 - _axisWidth;
+    final distance = math.max(20.0, (points[0] - points[1]).distance);
+    final span = (_pinchSpan * _pinchDistance / distance)
+        .clamp(_minZoomSpan, _freqLimit)
+        .toDouble();
+    final start = (_pinchAnchorHz - center / plotWidth * span)
+        .clamp(0.0, _freqLimit - span)
+        .toDouble();
+    setState(() {
+      _zoomMin = start;
+      _zoomMax = start + span;
+    });
+  }
+
+  void _onChartPointerUp(PointerEvent event, double plotWidth) {
+    _pointers.remove(event.pointer);
+    if (_pointers.length == 2) _startPinch(plotWidth);
+    if (_pointers.isNotEmpty) return;
+
+    if (_scrollLocked) setState(() => _scrollLocked = false);
+    if (_pinching || _touchMoved || event is PointerCancelEvent) {
+      _lastTapTime = null;
+      return;
+    }
+
+    final now = DateTime.now();
+    final isDoubleTap = _lastTapTime != null &&
+        now.difference(_lastTapTime!).inMilliseconds < 350 &&
+        (event.localPosition - _lastTapPosition).distance < 40;
+    if (isDoubleTap) {
+      _lastTapTime = null;
+      if (_isZoomed) setState(_resetZoom);
+    } else {
+      _lastTapTime = now;
+      _lastTapPosition = event.localPosition;
+    }
+  }
+
   Widget _buildChart(SpectrumResult spectrum) {
     final xMin = _viewMin;
     final xMax = _viewMax;
@@ -572,131 +688,144 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                     (yMax - yMin)) *
             plotHeight;
 
-        return Stack(
-          children: [
-            LineChart(
-              LineChartData(
-                minX: xMin,
-                maxX: xMax,
-                minY: yMin,
-                maxY: yMax,
-                clipData: const FlClipData.all(),
-                gridData: const FlGridData(show: true),
-                borderData: FlBorderData(show: true),
-                titlesData: FlTitlesData(
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      interval: _fullRange ? 100 : 50,
-                      reservedSize: _axisHeight,
-                      getTitlesWidget: (value, meta) => Text(
-                        value.toInt().toString(),
-                        style: const TextStyle(fontSize: 10),
+        return Listener(
+          onPointerDown: (e) => _onChartPointerDown(e, plotWidth),
+          onPointerMove: (e) => _onChartPointerMove(e, plotWidth),
+          onPointerUp: (e) => _onChartPointerUp(e, plotWidth),
+          onPointerCancel: (e) => _onChartPointerUp(e, plotWidth),
+          child: Stack(
+            children: [
+              LineChart(
+                // Sin animacion: con ella, la curva iria por detras de las
+                // etiquetas al hacer zoom.
+                duration: Duration.zero,
+                LineChartData(
+                  minX: xMin,
+                  maxX: xMax,
+                  minY: yMin,
+                  maxY: yMax,
+                  clipData: const FlClipData.all(),
+                  gridData: const FlGridData(show: true),
+                  borderData: FlBorderData(show: true),
+                  titlesData: FlTitlesData(
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        interval: _axisInterval,
+                        // Con zoom, los extremos no son numeros redondos.
+                        minIncluded: !_isZoomed,
+                        maxIncluded: !_isZoomed,
+                        reservedSize: _axisHeight,
+                        getTitlesWidget: (value, meta) => Text(
+                          value.toInt().toString(),
+                          style: const TextStyle(fontSize: 10),
+                        ),
                       ),
                     ),
-                  ),
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: _axisWidth,
-                      interval: _useDb ? 20 : null,
-                      maxIncluded: false,
-                      // Por encima del pico mas alto solo hay etiquetas.
-                      getTitlesWidget: (value, meta) => value > yTop
-                          ? const SizedBox.shrink()
-                          : defaultGetTitle(value, meta),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: _axisWidth,
+                        interval: _useDb ? 20 : null,
+                        maxIncluded: false,
+                        // Por encima del pico mas alto solo hay etiquetas.
+                        getTitlesWidget: (value, meta) => value > yTop
+                            ? const SizedBox.shrink()
+                            : defaultGetTitle(value, meta),
+                      ),
+                    ),
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
                     ),
                   ),
-                  topTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  rightTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                ),
-                lineBarsData: [
-                  LineChartBarData(
-                    spots: [
-                      for (int i = 0; i < spectrum.frequencies.length; i++)
-                        FlSpot(
-                          spectrum.frequencies[i],
-                          _yValue(spectrum.magnitudes[i], maxMag),
-                        ),
-                    ],
-                    isCurved: false,
-                    color: Theme.of(context).colorScheme.primary,
-                    barWidth: 1.2,
-                    dotData: const FlDotData(show: false),
-                    showingIndicators: selected != null ? [selected] : [],
-                  ),
-                ],
-                lineTouchData: LineTouchData(
-                  enabled: true,
-                  handleBuiltInTouches: false,
-                  // No usamos el tooltip nativo (desaparece al levantar el
-                  // dedo); guardamos el punto tocado en el estado y sus
-                  // datos se muestran debajo del grafico.
-                  touchTooltipData: LineTouchTooltipData(
-                    getTooltipColor: (_) => Colors.transparent,
-                    getTooltipItems: (touchedSpots) => touchedSpots
-                        .map((_) => null)
-                        .toList()
-                        .cast<LineTooltipItem?>(),
-                  ),
-                  getTouchedSpotIndicator: (barData, spotIndexes) {
-                    return spotIndexes.map((index) {
-                      return TouchedSpotIndicatorData(
-                        FlLine(color: Colors.red.withOpacity(0.5), strokeWidth: 1.5),
-                        FlDotData(
-                          getDotPainter: (spot, percent, bar, index) =>
-                              FlDotCirclePainter(
-                            radius: 5,
-                            color: Colors.red,
-                            strokeWidth: 1.5,
-                            strokeColor: Colors.white,
+                  lineBarsData: [
+                    LineChartBarData(
+                      spots: [
+                        for (int i = 0; i < spectrum.frequencies.length; i++)
+                          FlSpot(
+                            spectrum.frequencies[i],
+                            _yValue(spectrum.magnitudes[i], maxMag),
                           ),
-                        ),
-                      );
-                    }).toList();
-                  },
-                  touchCallback: (event, response) {
-                    if (response == null ||
-                        response.lineBarSpots == null ||
-                        response.lineBarSpots!.isEmpty) {
-                      return;
-                    }
-                    final rawIndex = response.lineBarSpots!.first.spotIndex;
-                    final peakIndex = _snapToNearestPeak(spectrum, rawIndex);
-                    if (peakIndex != _selectedIndex) {
-                      setState(() => _selectedIndex = peakIndex);
-                    }
-                  },
-                ),
-              ),
-            ),
-            Positioned(
-              left: _axisWidth,
-              top: 0,
-              width: plotWidth,
-              height: plotHeight,
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: ModeMarkersPainter(
-                    background: Theme.of(context).colorScheme.surface,
-                    markers: [
-                      for (final e in visibleModes)
-                        ModeMarker(
-                          mode: e.key,
-                          point: Offset(xPixel(e.value), yPixel(e.value)),
-                          frequencyText:
-                              '${_frequencyAt(e.value).toStringAsFixed(1)} Hz',
-                        ),
-                    ],
+                      ],
+                      isCurved: false,
+                      color: Theme.of(context).colorScheme.primary,
+                      barWidth: 1.2,
+                      dotData: const FlDotData(show: false),
+                      showingIndicators: selected != null ? [selected] : [],
+                    ),
+                  ],
+                  lineTouchData: LineTouchData(
+                    enabled: true,
+                    handleBuiltInTouches: false,
+                    // No usamos el tooltip nativo (desaparece al levantar el
+                    // dedo); guardamos el punto tocado en el estado y sus
+                    // datos se muestran debajo del grafico.
+                    touchTooltipData: LineTouchTooltipData(
+                      getTooltipColor: (_) => Colors.transparent,
+                      getTooltipItems: (touchedSpots) => touchedSpots
+                          .map((_) => null)
+                          .toList()
+                          .cast<LineTooltipItem?>(),
+                    ),
+                    getTouchedSpotIndicator: (barData, spotIndexes) {
+                      return spotIndexes.map((index) {
+                        return TouchedSpotIndicatorData(
+                          FlLine(color: Colors.red.withOpacity(0.5), strokeWidth: 1.5),
+                          FlDotData(
+                            getDotPainter: (spot, percent, bar, index) =>
+                                FlDotCirclePainter(
+                              radius: 5,
+                              color: Colors.red,
+                              strokeWidth: 1.5,
+                              strokeColor: Colors.white,
+                            ),
+                          ),
+                        );
+                      }).toList();
+                    },
+                    touchCallback: (event, response) {
+                      if (_pinching ||
+                          response == null ||
+                          response.lineBarSpots == null ||
+                          response.lineBarSpots!.isEmpty) {
+                        return;
+                      }
+                      final rawIndex = response.lineBarSpots!.first.spotIndex;
+                      final peakIndex = _snapToNearestPeak(spectrum, rawIndex);
+                      if (peakIndex != _selectedIndex) {
+                        setState(() => _selectedIndex = peakIndex);
+                      }
+                    },
                   ),
                 ),
               ),
-            ),
-          ],
+              Positioned(
+                left: _axisWidth,
+                top: 0,
+                width: plotWidth,
+                height: plotHeight,
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: ModeMarkersPainter(
+                      background: Theme.of(context).colorScheme.surface,
+                      markers: [
+                        for (final e in visibleModes)
+                          ModeMarker(
+                            mode: e.key,
+                            point: Offset(xPixel(e.value), yPixel(e.value)),
+                            frequencyText:
+                                '${_frequencyAt(e.value).toStringAsFixed(1)} Hz',
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -711,13 +840,19 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       children: [
         ChoiceChip(
           label: const Text('50–500 Hz'),
-          selected: !_fullRange,
-          onSelected: (_) => setState(() => _fullRange = false),
+          selected: !_fullRange && !_isZoomed,
+          onSelected: (_) => setState(() {
+            _fullRange = false;
+            _resetZoom();
+          }),
         ),
         ChoiceChip(
           label: const Text('0–1190 Hz'),
-          selected: _fullRange,
-          onSelected: (_) => setState(() => _fullRange = true),
+          selected: _fullRange && !_isZoomed,
+          onSelected: (_) => setState(() {
+            _fullRange = true;
+            _resetZoom();
+          }),
         ),
         FilterChip(
           label: const Text('dB'),
