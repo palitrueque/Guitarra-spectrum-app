@@ -70,7 +70,6 @@ Future<String?> askNote(
   BuildContext context, {
   required String title,
   required String note,
-  String confirmLabel = 'Guardar',
 }) {
   final controller = TextEditingController(text: note);
   return showDialog<String>(
@@ -95,7 +94,7 @@ Future<String?> askNote(
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-          child: Text(confirmLabel),
+          child: const Text('Guardar'),
         ),
       ],
     ),
@@ -120,7 +119,6 @@ class SheetNote extends StatelessWidget {
           context,
           title: 'Nota',
           note: note,
-          confirmLabel: 'Aceptar',
         );
         if (edited != null && edited != note) onChanged(edited);
       },

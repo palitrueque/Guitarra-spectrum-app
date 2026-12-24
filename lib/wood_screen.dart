@@ -4,6 +4,7 @@ import 'analysis/plate_calculator.dart';
 import 'sheet_note.dart';
 import 'tap_capture_screen.dart';
 import 'tap_record_info.dart';
+import 'unsaved_changes_guard.dart';
 import 'wood_model.dart';
 import 'wood_storage.dart';
 
@@ -138,6 +139,14 @@ class _WoodScreenState extends State<WoodScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return UnsavedChangesGuard(
+      hasChanges: _isDirty,
+      onSave: _save,
+      child: _buildPage(context),
+    );
+  }
+
+  Widget _buildPage(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text(_wood.name.isEmpty ? 'Ficha de madera' : _wood.name),
@@ -384,10 +393,15 @@ class _WoodScreenState extends State<WoodScreen> {
   Widget _buildNote() {
     return SheetNote(
       note: _wood.note,
-      onChanged: (note) => setState(() {
-        _wood.note = note;
-        _isDirty = true;
-      }),
+      // La nota se guarda al momento; el resto, con "Guardar cambios".
+      onChanged: (note) async {
+        setState(() => _wood.note = note);
+        await WoodStorage.updateNote(_wood.id, note);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nota guardada')),
+        );
+      },
     );
   }
 

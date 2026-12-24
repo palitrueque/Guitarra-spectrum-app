@@ -48,6 +48,15 @@ class WoodStorage {
     await save(list);
   }
 
+  /// Guarda solo la nota de una ficha, sin tocar sus otros datos.
+  static Future<void> updateNote(String id, String note) async {
+    final list = await load();
+    for (final w in list) {
+      if (w.id == id) w.note = note;
+    }
+    await save(list);
+  }
+
   static Future<void> delete(String id) async {
     final list = await load();
     final files = [

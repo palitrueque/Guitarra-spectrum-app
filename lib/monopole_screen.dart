@@ -5,6 +5,7 @@ import 'monopole_storage.dart';
 import 'sheet_note.dart';
 import 'tap_capture_screen.dart';
 import 'tap_record_info.dart';
+import 'unsaved_changes_guard.dart';
 import 'wood_storage.dart';
 
 /// Ficha de movilidad de monopolo: metodo dinamico (masa añadida) o
@@ -145,6 +146,14 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return UnsavedChangesGuard(
+      hasChanges: _isDirty,
+      onSave: _save,
+      child: _buildPage(context),
+    );
+  }
+
+  Widget _buildPage(BuildContext context) {
     final isDynamic = _item.method == MonopoleMethod.massLoading;
     return Scaffold(
       appBar: AppBar(
@@ -332,10 +341,15 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
   Widget _buildNote() {
     return SheetNote(
       note: _item.note,
-      onChanged: (note) => setState(() {
-        _item.note = note;
-        _isDirty = true;
-      }),
+      // La nota se guarda al momento; el resto, con "Guardar cambios".
+      onChanged: (note) async {
+        setState(() => _item.note = note);
+        await MonopoleStorage.updateNote(_item.id, note);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nota guardada')),
+        );
+      },
     );
   }
 

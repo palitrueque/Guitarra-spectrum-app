@@ -48,6 +48,15 @@ class MonopoleStorage {
     await save(list);
   }
 
+  /// Guarda solo la nota de una ficha, sin tocar sus otros datos.
+  static Future<void> updateNote(String id, String note) async {
+    final list = await load();
+    for (final m in list) {
+      if (m.id == id) m.note = note;
+    }
+    await save(list);
+  }
+
   static Future<void> delete(String id) async {
     final list = await load();
     final files = _tapFiles(list.where((m) => m.id == id));
