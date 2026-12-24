@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import 'monopole_storage.dart';
 import 'wood_model.dart';
 
 /// Guarda las fichas de madera en `woods.json`, separado de las fichas
@@ -66,13 +67,16 @@ class WoodStorage {
     return File('${folder.path}/$fileName');
   }
 
-  /// Borra las grabaciones de [fileNames] que ya no use ninguna ficha. Una
-  /// grabacion puede estar en varias, si se guardo con otro nombre.
+  /// Borra las grabaciones de [fileNames] que ya no use ninguna ficha (de
+  /// madera o de monopolo). Una grabacion puede estar en varias, si se
+  /// guardo con otro nombre.
   static Future<void> deleteUnusedTaps(Iterable<String> fileNames) async {
     if (fileNames.isEmpty) return;
     final used = {
       for (final w in await load())
         for (final t in w.taps.values) t.fileName,
+      for (final m in await MonopoleStorage.load())
+        for (final t in m.taps.values) t.fileName,
     };
     for (final name in fileNames) {
       if (used.contains(name)) continue;

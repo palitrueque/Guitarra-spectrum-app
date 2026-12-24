@@ -10,6 +10,7 @@ import 'analysis/pinch_zoom.dart';
 import 'analysis/waterfall_painter.dart';
 import 'analysis/waterfall_processor.dart';
 import 'analysis/wav_reader.dart';
+import 'recording_modes.dart';
 
 /// Paleta fija de colores para diferenciar cada grabacion comparada.
 const List<Color> kCompareColors = [
@@ -50,6 +51,7 @@ class _CompareScreenState extends State<CompareScreen> {
   List<List<OctaveIndex>> _indicesList = [];
   List<WaterfallResult> _waterfalls = [];
   List<WavData> _wavs = [];
+  List<Map<BodyMode, double>?> _savedModes = []; // null: automaticas
   List<double> _references = []; // pico mas alto de cada curva
   List<Map<BodyMode, _ModeValue>> _modeValues = [];
   double? _selectedFrequency;
@@ -102,6 +104,7 @@ class _CompareScreenState extends State<CompareScreen> {
     try {
       final table = await OctaveBandsCalculator.loadTable();
       final wavs = <WavData>[];
+      final savedModes = <Map<BodyMode, double>?>[];
       final bandsList = <List<OctaveBand>>[];
       final indicesList = <List<OctaveIndex>>[];
       final waterfalls = <WaterfallResult>[];
@@ -118,6 +121,7 @@ class _CompareScreenState extends State<CompareScreen> {
           tshift: _wfTshift,
         );
         wavs.add(wav);
+        savedModes.add(await RecordingModes.get(path));
         bandsList.add(bands);
         indicesList.add(indices);
         waterfalls.add(waterfall);
@@ -126,6 +130,7 @@ class _CompareScreenState extends State<CompareScreen> {
       if (!mounted) return;
       setState(() {
         _wavs = wavs;
+        _savedModes = savedModes;
         _computeSpectra();
         _bandsList = bandsList;
         _indicesList = indicesList;
@@ -148,7 +153,8 @@ class _CompareScreenState extends State<CompareScreen> {
     final references = <double>[];
     final modeValues = <Map<BodyMode, _ModeValue>>[];
 
-    for (final wav in _wavs) {
+    for (int w = 0; w < _wavs.length; w++) {
+      final wav = _wavs[w];
       final multi = MultiHitAnalyzer.analyze(
         wav,
         nfft: _nfft,
@@ -182,10 +188,14 @@ class _CompareScreenState extends State<CompareScreen> {
       }
 
       final starts = DecayQ.hitStarts(wav);
+      final saved = _savedModes[w];
+      final modes = saved == null
+          ? BodyModeDetector.detect(spectrum)
+          : modesFromFrequencies(spectrum, saved);
       spectra.add(spectrum);
       references.add(reference > 0 ? reference : 1);
       modeValues.add({
-        for (final e in BodyModeDetector.detect(spectrum).entries)
+        for (final e in modes.entries)
           e.key: _ModeValue(
             averaged
                 ? multi.statsForPeak(e.value).mean
@@ -787,7 +797,7 @@ class _CompareScreenState extends State<CompareScreen> {
         const SizedBox(height: 4),
         Text(
           'La app propone qué pico es cada uno. Si alguno no cuadra, abre esa '
-          'grabación para comprobarlo.',
+          'grabación y corrígelo con "Marcar como": aquí se usará tu marca.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ],

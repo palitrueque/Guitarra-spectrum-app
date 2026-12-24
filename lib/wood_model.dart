@@ -31,6 +31,17 @@ class TapRecord {
         'rangeMax': rangeMax,
       };
 
+  static Map<String, TapRecord> mapFromJson(dynamic json) {
+    final result = <String, TapRecord>{};
+    if (json is Map) {
+      for (final e in json.entries) {
+        final record = TapRecord.fromJson(e.value);
+        if (record != null) result[e.key.toString()] = record;
+      }
+    }
+    return result;
+  }
+
   static TapRecord? fromJson(dynamic json) {
     if (json is! Map) return null;
     final file = json['file'];
@@ -141,19 +152,8 @@ class WoodModel {
         fL: _d(json['fL']),
         fC: _d(json['fC']),
         fT: _d(json['fT']),
-        taps: _taps(json['taps']),
+        taps: TapRecord.mapFromJson(json['taps']),
       );
-
-  static Map<String, TapRecord> _taps(dynamic json) {
-    final result = <String, TapRecord>{};
-    if (json is Map) {
-      for (final e in json.entries) {
-        final record = TapRecord.fromJson(e.value);
-        if (record != null) result[e.key.toString()] = record;
-      }
-    }
-    return result;
-  }
 
   static List<WoodModel> listFromJson(String jsonStr) {
     final list = jsonDecode(jsonStr) as List<dynamic>;

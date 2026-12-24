@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'monopole_model.dart';
 import 'monopole_storage.dart';
 import 'tap_capture_screen.dart';
+import 'wood_storage.dart';
 
 /// Ficha de movilidad de monopolo: metodo dinamico (masa añadida) o
 /// estatico (soporte de Gore), con resultados en vivo.
@@ -18,6 +19,10 @@ class MonopoleScreen extends StatefulWidget {
 class _MonopoleScreenState extends State<MonopoleScreen> {
   late MonopoleModel _item;
   bool _isDirty = false;
+
+  // Grabaciones que pueden sobrar (nuevas o sustituidas): al salir se borran
+  // las que no use ninguna ficha.
+  final Set<String> _tapsToCheck = {};
 
   late final TextEditingController _nameCtrl;
   late final TextEditingController _f0Ctrl;
@@ -52,6 +57,7 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
 
   @override
   void dispose() {
+    WoodStorage.deleteUnusedTaps(_tapsToCheck.toList());
     for (final c in [
       _nameCtrl,
       _f0Ctrl,
@@ -89,13 +95,48 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
     );
   }
 
-  Future<void> _measure(TextEditingController c) async {
+  /// [key]: 'f0', 'f1' o 'fu'. Con [openSaved] abre la grabacion guardada.
+  Future<void> _measure(
+    TextEditingController c,
+    String key, {
+    bool openSaved = false,
+  }) async {
+    final saved = openSaved ? _item.taps[key] : null;
+    if (saved != null) {
+      final file = await WoodStorage.tapFile(saved.fileName);
+      final exists = await file.exists();
+      if (!mounted) return;
+      if (!exists) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se encuentra la grabación')),
+        );
+        return;
+      }
+    }
+
     final result = await Navigator.of(context).push<TapCaptureResult>(
       MaterialPageRoute(
-        builder: (_) => const TapCaptureScreen(mode: PlateMode.monopole),
+        builder: (_) => TapCaptureScreen(
+          mode: PlateMode.monopole,
+          keepRecording: true,
+          savedTap: saved,
+        ),
       ),
     );
-    if (result == null || !mounted) return;
+    if (result == null) return;
+    final record = result.record;
+    if (record != null) _tapsToCheck.add(record.fileName);
+    if (!mounted) {
+      WoodStorage.deleteUnusedTaps(_tapsToCheck.toList());
+      return;
+    }
+    final previous = _item.taps[key];
+    if (previous != null) _tapsToCheck.add(previous.fileName);
+    if (record != null) {
+      _item.taps[key] = record;
+    } else {
+      _item.taps.remove(key);
+    }
     c.text = result.frequency.toStringAsFixed(1);
     _onChanged();
   }
@@ -203,11 +244,11 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
   }
 
   List<Widget> _dynamicFields() => [
-        _freqField(_f0Ctrl, 'f0: frecuencia sin masa'),
+        _freqField(_f0Ctrl, 'f0', 'f0: frecuencia sin masa'),
         const SizedBox(height: 12),
         _numberField(_addedMassCtrl, 'Masa añadida sobre el puente', 'g'),
         const SizedBox(height: 12),
-        _freqField(_f1Ctrl, 'f1: frecuencia con la masa'),
+        _freqField(_f1Ctrl, 'f1', 'f1: frecuencia con la masa'),
         const SizedBox(height: 8),
         Text(
           'Mide f0, pon la masa sobre el puente y mide f1. Usa entre 50 y '
@@ -218,7 +259,7 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
       ];
 
   List<Widget> _staticFields() => [
-        _freqField(_fuCtrl, 'fu: frecuencia del monopolo'),
+        _freqField(_fuCtrl, 'fu', 'fu: frecuencia del monopolo'),
         const SizedBox(height: 12),
         Row(
           children: [
@@ -251,22 +292,37 @@ class _MonopoleScreenState extends State<MonopoleScreen> {
     );
   }
 
-  Widget _freqField(TextEditingController c, String label) {
-    return TextField(
-      controller: c,
-      onChanged: (_) => _onChanged(),
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      decoration: InputDecoration(
-        labelText: label,
-        suffixText: 'Hz',
-        border: const OutlineInputBorder(),
-        isDense: true,
-        prefixIcon: IconButton(
-          icon: const Icon(Icons.mic),
-          tooltip: 'Medir con varios golpes',
-          onPressed: () => _measure(c),
+  /// Frecuencia, con un boton para medirla y, si hay una grabacion
+  /// guardada, otro para volver a abrirla (igual que en las maderas).
+  Widget _freqField(TextEditingController c, String key, String label) {
+    final hasRecording = _item.taps.containsKey(key);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _numberField(c, label, 'Hz'),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _measure(c, key),
+                icon: const Icon(Icons.mic, size: 18),
+                label: Text(hasRecording ? 'Medir de nuevo' : 'Medir'),
+              ),
+            ),
+            if (hasRecording) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => _measure(c, key, openSaved: true),
+                  icon: const Icon(Icons.graphic_eq, size: 18),
+                  label: const Text('Ver y ajustar'),
+                ),
+              ),
+            ],
+          ],
         ),
-      ),
+      ],
     );
   }
 

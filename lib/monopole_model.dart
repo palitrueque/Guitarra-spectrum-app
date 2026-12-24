@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'wood_model.dart' show TapRecord;
+
 /// Tipo de guitarra (decide el umbral de referencia de la puntuacion).
 enum GuitarType { classical, steel, other }
 
@@ -43,6 +45,9 @@ class MonopoleModel {
   double? testMassKg; // masa de prueba (kg)
   double? deflectionMm; // deflexion del puente (mm)
 
+  // Grabaciones de los golpes: 'f0', 'f1', 'fu'
+  final Map<String, TapRecord> taps;
+
   MonopoleModel({
     required this.id,
     required this.name,
@@ -55,7 +60,8 @@ class MonopoleModel {
     this.fu,
     this.testMassKg,
     this.deflectionMm,
-  });
+    Map<String, TapRecord>? taps,
+  }) : taps = taps ?? {};
 
   /// Umbral orientativo: por encima, la tapa puede necesitar
   /// construccion compuesta para durar. Null si no hay referencia.
@@ -104,6 +110,8 @@ class MonopoleModel {
         'fu': fu,
         'testMassKg': testMassKg,
         'deflectionMm': deflectionMm,
+        if (taps.isNotEmpty)
+          'taps': {for (final e in taps.entries) e.key: e.value.toJson()},
       };
 
   static double? _d(dynamic v) => (v as num?)?.toDouble();
@@ -125,6 +133,7 @@ class MonopoleModel {
         fu: _d(json['fu']),
         testMassKg: _d(json['testMassKg']),
         deflectionMm: _d(json['deflectionMm']),
+        taps: TapRecord.mapFromJson(json['taps']),
       );
 
   static List<MonopoleModel> listFromJson(String jsonStr) {

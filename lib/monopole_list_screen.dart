@@ -119,7 +119,9 @@ class _MonopoleListScreenState extends State<MonopoleListScreen> {
     final file = File(
         '${dir.path}/${safeName.isEmpty ? 'monopolo' : safeName}.json');
     await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(item.toJson()),
+      // Sin las grabaciones de los golpes: se quedan en este telefono.
+      const JsonEncoder.withIndent('  ')
+          .convert(item.toJson()..remove('taps')),
     );
     await SharePlus.instance.share(
       ShareParams(files: [XFile(file.path)], text: _summary(item)),
@@ -146,6 +148,7 @@ class _MonopoleListScreenState extends State<MonopoleListScreen> {
           throw const FormatException('no es una ficha de monopolo');
         }
         json['id'] = '${MonopoleStorage.generateId()}_$count';
+        json.remove('taps');
         await MonopoleStorage.add(MonopoleModel.fromJson(json));
         count++;
       }

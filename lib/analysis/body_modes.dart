@@ -59,6 +59,30 @@ class BodyModeDetector {
   }
 }
 
+/// Coloca en un espectro las marcas guardadas (en Hz): cada una en el pico
+/// mas cercano, porque la frecuencia cambia un poco con la ventana.
+Map<BodyMode, int> modesFromFrequencies(
+  SpectrumResult spectrum,
+  Map<BodyMode, double> frequencies,
+) {
+  final mag = spectrum.magnitudes;
+  if (mag.isEmpty) return {};
+
+  int nearestPeak(double f) {
+    int i = ((f - spectrum.frequencies.first) / spectrum.frequencyResolution)
+        .round()
+        .clamp(0, mag.length - 1);
+    while (true) {
+      final left = i > 0 ? mag[i - 1] : -1.0;
+      final right = i < mag.length - 1 ? mag[i + 1] : -1.0;
+      if (left <= mag[i] && right <= mag[i]) return i;
+      i += right >= left ? 1 : -1;
+    }
+  }
+
+  return {for (final e in frequencies.entries) e.key: nearestPeak(e.value)};
+}
+
 /// Punto ya colocado en pixeles, listo para dibujar.
 class ModeMarker {
   final BodyMode mode;

@@ -7,6 +7,7 @@ import 'analysis/analysis_screen.dart';
 import 'compare_screen.dart';
 import 'monopole_model.dart';
 import 'monopole_storage.dart';
+import 'recording_modes.dart';
 import 'recording_notes.dart';
 import 'wav_metadata.dart';
 import 'package:path_provider/path_provider.dart';
@@ -85,19 +86,25 @@ class _LibraryScreenState extends State<LibraryScreen> {
         await RecordingNotes.set(imported.path, note);
         restored.add('nota');
       }
+      final modes = RecordingModes.fromJson(meta['modes']);
+      if (modes != null) {
+        await RecordingModes.set(imported.path, modes);
+        restored.add('marcas de aire, tapa y fondo');
+      }
       final mono = meta['monopole'];
       if (mono is Map) {
         final json = Map<String, dynamic>.from(mono);
         json['id'] = MonopoleStorage.generateId();
         json['recordingPath'] = imported.path;
         json['name'] = name;
+        json.remove('taps');
         await MonopoleStorage.add(MonopoleModel.fromJson(json));
         restored.add('medida de monopolo');
       }
     }
     if (restored.isNotEmpty && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Importada con ${restored.join(' y ')}')),
+        SnackBar(content: Text('Importada con ${restored.join(', ')}')),
       );
     }
     _load();
@@ -173,22 +180,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final renamed = await RecordingStorage.renameRecording(info.file, newName);
     await MonopoleStorage.relinkRecording(info.file.path, renamed.path);
     await RecordingNotes.relink(info.file.path, renamed.path);
+    await RecordingModes.relink(info.file.path, renamed.path);
     _load();
   }
 
   Future<void> _share(RecordingInfo info) async {
-    // Si la grabacion tiene nota o medida de monopolo, se comparte una
+    // Si la grabacion tiene nota, marcas o medida de monopolo, se comparte una
     // copia del .wav con esos datos dentro (se sigue abriendo igual).
     final note = _notes[info.file.path];
     final mono = await MonopoleStorage.findByRecording(info.file.path);
+    final modes = await RecordingModes.get(info.file.path);
     String sharePath = info.file.path;
-    if ((note != null && note.isNotEmpty) || mono != null) {
+    if ((note != null && note.isNotEmpty) || mono != null || modes != null) {
       final meta = <String, dynamic>{'version': 1};
       if (note != null && note.isNotEmpty) meta['note'] = note;
+      if (modes != null) meta['modes'] = RecordingModes.toJson(modes);
       if (mono != null) {
         final json = mono.toJson()
           ..remove('id')
-          ..remove('recordingPath');
+          ..remove('recordingPath')
+          ..remove('taps');
         meta['monopole'] = json;
       }
       final dir = await getTemporaryDirectory();
@@ -268,6 +279,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       await RecordingStorage.deleteRecording(info.file);
       await MonopoleStorage.deleteByRecording(info.file.path);
       await RecordingNotes.delete(info.file.path);
+      await RecordingModes.delete(info.file.path);
       _load();
     }
   }

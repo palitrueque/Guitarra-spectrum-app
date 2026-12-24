@@ -9,6 +9,7 @@ import 'decay_q.dart';
 import 'fft_processor.dart';
 import 'more_analysis_screen.dart';
 import 'multi_hit.dart';
+import '../recording_modes.dart';
 import '../recording_notes.dart';
 import 'note_map.dart';
 import 'wav_reader.dart';
@@ -42,7 +43,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 
   // Picos marcados como aire, tapa y fondo (indices dentro de _spectrum).
   Map<BodyMode, int> _modes = {};
-  bool _modesEdited = false; // true si el usuario ha cambiado alguno
+  // Marcas corregidas a mano (en Hz) y guardadas. Null: las automaticas.
+  Map<BodyMode, double>? _savedModes;
 
   // Vista del grafico. No cambia los calculos, solo lo que se ve.
   bool _fullRange = false; // false: 50-500 Hz; true: 0-1190 Hz
@@ -113,6 +115,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     try {
       final wav = await WavReader.readFile(widget.wavFilePath);
       final note = await RecordingNotes.get(widget.wavFilePath);
+      final savedModes = await RecordingModes.get(widget.wavFilePath);
       final singleFull = FftProcessor.computeSpectrum(
         wav,
         nfft: _nfft,
@@ -158,6 +161,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         _fullSpectrum = fullSpectrum;
         // Seleccionado desde el inicio el pico de mayor amplitud.
         _selectedIndex = _strongestPeakIndex(spectrum);
+        _savedModes = savedModes;
         _modes = _modesFor(spectrum);
         _hitStarts = DecayQ.hitStarts(wav);
         _wav = wav;
@@ -487,9 +491,10 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   /// Modos para un espectro nuevo. Lo que el usuario ha marcado a mano se
   /// conserva, ajustado al pico mas cercano.
   Map<BodyMode, int> _modesFor(SpectrumResult spectrum) {
-    if (!_modesEdited) return BodyModeDetector.detect(spectrum);
-    return _modes
-        .map((mode, i) => MapEntry(mode, _snapToNearestPeak(spectrum, i)));
+    final saved = _savedModes;
+    return saved == null
+        ? BodyModeDetector.detect(spectrum)
+        : modesFromFrequencies(spectrum, saved);
   }
 
   /// Q del pico [index], por como se apaga. Null si no se puede medir.
@@ -966,8 +971,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
           if (e.value != index && e.key != mode) e.key: e.value,
         mode: index,
       };
-      _modesEdited = true;
     });
+    _saveModes();
   }
 
   void _clearModeAt(int index) {
@@ -976,18 +981,65 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         for (final e in _modes.entries)
           if (e.value != index) e.key: e.value,
       };
-      _modesEdited = true;
     });
+    _saveModes();
+  }
+
+  /// Guarda las marcas de esta grabacion, para esta pantalla y las demas.
+  Future<void> _saveModes() async {
+    final spectrum = _spectrum!;
+    // Las marcas que no se han tocado conservan su frecuencia guardada: con
+    // 100 ms, dos modos juntos caen en el mismo pico y se perderia una.
+    final saved = _savedModes ?? const <BodyMode, double>{};
+    final placed = modesFromFrequencies(spectrum, saved);
+    final modes = {
+      for (final e in _modes.entries)
+        e.key: placed[e.key] == e.value
+            ? saved[e.key]!
+            : spectrum.frequencies[e.value],
+    };
+    setState(() => _savedModes = modes);
+    await RecordingModes.set(widget.wavFilePath, modes);
+  }
+
+  /// Olvida las correcciones y vuelve a la propuesta de la app.
+  Future<void> _restoreAutomaticModes() async {
+    setState(() {
+      _savedModes = null;
+      _modes = _modesFor(_spectrum!);
+    });
+    await RecordingModes.delete(widget.wavFilePath);
   }
 
   /// Una tarjeta por modo. Al tocarla se selecciona su pico.
   Widget _buildModeCards() {
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final mode in BodyMode.values) ...[
-          if (mode != BodyMode.values.first) const SizedBox(width: 8),
-          Expanded(child: _buildModeCard(mode)),
-        ],
+        Row(
+          children: [
+            for (final mode in BodyMode.values) ...[
+              if (mode != BodyMode.values.first) const SizedBox(width: 8),
+              Expanded(child: _buildModeCard(mode)),
+            ],
+          ],
+        ),
+        if (_savedModes != null)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Marcas corregidas por ti y guardadas.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _restoreAutomaticModes,
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('Automático'),
+              ),
+            ],
+          ),
       ],
     );
   }

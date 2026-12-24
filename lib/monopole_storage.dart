@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 import 'monopole_model.dart';
+import 'wood_storage.dart';
 
 /// Guarda las fichas de movilidad de monopolo en `monopoles.json`.
 class MonopoleStorage {
@@ -47,8 +48,10 @@ class MonopoleStorage {
 
   static Future<void> delete(String id) async {
     final list = await load();
+    final files = _tapFiles(list.where((m) => m.id == id));
     list.removeWhere((m) => m.id == id);
     await save(list);
+    await WoodStorage.deleteUnusedTaps(files);
   }
 
   /// Medida unida a una grabacion (null si no tiene).
@@ -77,9 +80,20 @@ class MonopoleStorage {
   static Future<void> deleteByRecording(String recordingPath) async {
     final list = await load();
     final before = list.length;
+    final files =
+        _tapFiles(list.where((m) => m.recordingPath == recordingPath));
     list.removeWhere((m) => m.recordingPath == recordingPath);
-    if (list.length != before) await save(list);
+    if (list.length != before) {
+      await save(list);
+      await WoodStorage.deleteUnusedTaps(files);
+    }
   }
+
+  /// Grabaciones de golpes de unas fichas.
+  static List<String> _tapFiles(Iterable<MonopoleModel> items) => [
+        for (final m in items)
+          for (final t in m.taps.values) t.fileName,
+      ];
 
   static String generateId() =>
       DateTime.now().millisecondsSinceEpoch.toString();
